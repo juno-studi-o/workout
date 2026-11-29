@@ -2,6 +2,7 @@ import { createEngine } from './engine.js';
 import { EX, MUS, MUS_EN, ROLE, WEEKS, PLAN, POOL, ROUTINES, CONDS, SWAPS, FOCUS } from './exercises.js';
 import * as P from './progression.js';
 import * as A from './account.js';
+import * as N from './native.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const KEY = 'workout-app-v1';
@@ -128,7 +129,8 @@ function renderAccount() {
     $('#dYes').onclick = async () => { $('#dYes').disabled = true; try { await A.deleteAccount(); localStorage.removeItem(KEY); setState(P.newState()); closeSheet(); toast('탈퇴가 끝났어요. 그동안 고마웠어요.'); } catch (e) { $('#dYes').disabled = false; toast('탈퇴를 처리하지 못했어요. 잠시 뒤 다시 해 주세요.'); } };
   };
 }
-A.init({ getState: () => S, setState, onChange: () => { renderAccount(); if (A.me()) { $('#cover').classList.add('hide'); boot(); } } });
+N.statusBar(false);
+A.init({ getState: () => S, setState, onError: () => toast('로그인을 끝내지 못했어요. 다시 한 번 눌러 주세요.'), onChange: () => { renderAccount(); if (A.me()) { $('#cover').classList.add('hide'); boot(); } } });
 
 /* ---------- 운동 상세 ---------- */
 /* 그립 그림: 위에서 본 어깨·손 너비 + 미는 방향 화살표 + 손목 일직선 */
@@ -239,7 +241,7 @@ $('#libGo').onclick = () => show('lib');
 let warping = false;
 async function warp(done) {   // 촤라라락 종이가 흩날리고 → 웅장한 원형 도서관을 위에서부터 훑어 내려와 → 서재 문으로 들어가기
   if (warping) return; warping = true; const w = $('#warp'); w.className = ''; void w.offsetWidth; w.classList.add('go');
-  try { navigator.vibrate && navigator.vibrate(10); } catch (e) { }
+  N.tap();
   let arrived = false; const arrive = () => { if (arrived) return; arrived = true; w.classList.add('flash'); setTimeout(done, 260); };
   const end = () => { w.classList.add('flash'); setTimeout(() => { w.className = ''; warping = false; }, 520); };
   $('#warpSkip').onclick = () => { arrive(); end(); };
@@ -304,6 +306,7 @@ function renderLogbox() {
     if (h.checks[i]) { S.sess = S.sess || {}; const t = today(), n = Date.now(), o = S.sess[t]; S.sess[t] = o ? { a: Math.min(o.a, n), b: Math.max(o.b, n) } : { a: n, b: n }; }
     h.done = h.checks.filter(Boolean).length >= ss; save(); renderLogbox();
     if (!h.checks[i]) return;
+    N.tap(); N.keepAwake();
     if (allDoneToday() && !S.ratings[today()]) { stopRest(); setTimeout(openSheet, 500); return; }
     const left = ss - h.checks.filter(Boolean).length;
     if (left > 0) startRest(restOf(id, i), `다음 ${Array.from({ length: ss }, (_, k) => k).find(k => !h.checks[k]) + 1}세트`);
@@ -325,18 +328,19 @@ const restOf = (id, i) => { const e = EX[id]; if (e.rest) return e.rest; if (e.t
   const base = REST_BIG.includes(id) ? 120 : REST_SMALL.includes(id) ? 60 : 90; return base + (cond() === 'fresh' && plus() && i >= 2 ? 30 : 0); };
 let rEnd = 0, rTot = 0, rT = null;
 function restUI(html) { let el = $('#rest'); if (!el) { el = document.createElement('div'); el.id = 'rest'; document.body.appendChild(el); } el.innerHTML = html; el.classList.add('on'); return el; }
-function stopRest() { clearInterval(rT); rT = null; const el = $('#rest'); if (el) el.classList.remove('on'); }
+function stopRest() { clearInterval(rT); rT = null; N.restCancel(); const el = $('#rest'); if (el) el.classList.remove('on'); }
 function startRest(sec, nextLbl) {
   clearInterval(rT); rTot = sec; rEnd = Date.now() + sec * 1000;
   const el = restUI(`<svg class="ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><circle class="pg" cx="22" cy="22" r="19"/></svg><div class="rtx"><small>숨 고르기 · ${nextLbl}</small><b id="rTm">${mmss(sec)}</b></div><button id="rAdd">+30초</button><button id="rSkip" class="sk">건너뛰기</button>`);
-  $('#rAdd').onclick = () => { rEnd += 30000; rTot += 30; tickRest(); };
+  N.restStart(sec, nextLbl);
+  $('#rAdd').onclick = () => { rEnd += 30000; rTot += 30; N.restStart(Math.ceil((rEnd - Date.now()) / 1000), nextLbl); tickRest(); };
   $('#rSkip').onclick = stopRest;
   tickRest(); rT = setInterval(tickRest, 250);
 }
 function tickRest() {
   const left = Math.max(0, Math.ceil((rEnd - Date.now()) / 1000)), t = $('#rTm'), pg = $('#rest .pg');
   if (t) t.textContent = mmss(left); if (pg) pg.style.strokeDashoffset = String(119.4 * (1 - left / rTot));
-  if (!left) { clearInterval(rT); rT = null; try { navigator.vibrate && navigator.vibrate([80, 60, 80]); } catch (e) { }
+  if (!left) { clearInterval(rT); rT = null; N.done();
     restUI('<div class="rtx go"><b>다음 세트 시작!</b><small>자세부터 다시 잡고 천천히</small></div>'); setTimeout(stopRest, 2200); }
 }
 function showNext(id) {
@@ -351,6 +355,7 @@ function allDoneToday() { return trackables().every(isDone); }
 
 /* ---------- 운동 후 질문 ---------- */
 function openSheet() {
+  N.sleepOk();
   const done = Object.keys(S.ex).filter(id => { const h = todayHist(id); return h && h.checks.some(Boolean); });
   const box = $('#sheetIn');
   if (!done.length) {

@@ -1,6 +1,7 @@
 // 계정: 구글·카카오 로그인 + 운동 기록 클라우드 저장 (Supabase)
 // URL·KEY가 비어 있으면 로그인 기능이 숨겨지고, 기록은 지금처럼 휴대폰에만 저장돼요.
 import { createClient } from './lib/supabase.js';
+import * as N from './native.js';
 
 export const CFG = {
   url: 'https://ogyrrymgdviqbxnsjrpw.supabase.co',
@@ -27,10 +28,24 @@ export function init(hooks) {
     if (!user) status = 'off';
     emit();
   });
+  // 앱에서는 로그인 뒤 com.junostudio.fourweeks://auth?code=… 로 돌아와요 → 코드를 세션으로 바꾸기
+  N.onAuthReturn(async url => {
+    try {
+      const q = new URL(url.replace(N.SCHEME + '://', 'https://x/')).searchParams;
+      const code = q.get('code');
+      if (code) { const { error } = await sb.auth.exchangeCodeForSession(code); if (error) throw error; }
+      else if (q.get('error')) throw new Error(q.get('error_description') || q.get('error'));
+    } catch (e) { console.warn('[account] auth return', e); H.onError && H.onError(e); }
+  });
 }
 
 export async function signIn(provider) {
   if (!sb) return;
+  if (N.isNative) {   // 앱: 앱 안 브라우저로 열고 딥링크로 돌아오기
+    const { data, error } = await sb.auth.signInWithOAuth({ provider, options: { redirectTo: N.AUTH_REDIRECT, skipBrowserRedirect: true } });
+    if (error) throw error;
+    await N.openAuth(data.url); return;
+  }
   const redirectTo = location.origin + location.pathname;
   const { error } = await sb.auth.signInWithOAuth({ provider, options: { redirectTo } });
   if (error) throw error;

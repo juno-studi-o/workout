@@ -1,0 +1,9 @@
+{
+  "appId": "com.junostudio.fourweeks",
+  "appName": "4WEEKS",
+  "webDir": "www",
+  "ios": { "contentInset": "never", "backgroundColor": "#efe5da" },
+  "plugins": {
+    "LocalNotifications": { "presentationOptions": ["sound", "banner"] }
+  }
+}
