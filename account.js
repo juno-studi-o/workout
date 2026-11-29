@@ -3,8 +3,8 @@
 import { createClient } from './lib/supabase.js';
 
 export const CFG = {
-  url: '',   // 예: https://xxxx.supabase.co
-  key: '',   // publishable key (sb_publishable_…) — 공개돼도 되는 키예요
+  url: 'https://ogyrrymgdviqbxnsjrpw.supabase.co',
+  key: 'sb_publishable_IPkxouOHtyTU4oG_HHvv2A_fhVl3ZMJ',   // 공개용 키(앱에 들어가도 되는 키)
   providers: ['google', 'kakao']   // iOS 앱에서는 'apple'을 추가해요
 };
 const TABLE = 'workout_state';

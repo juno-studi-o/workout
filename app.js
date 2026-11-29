@@ -117,10 +117,10 @@ function renderAccount() {
   const box = $('#acct'); if (!box) return;
   if (!A.enabled()) { box.hidden = true; return; }
   box.hidden = false; const u = A.me();
-  if (!u) { box.innerHTML = `<b class="at">기록을 안전하게 보관하세요</b><p class="as">로그인하면 기록이 저장돼서, 휴대폰을 바꿔도 이어서 할 수 있어요.</p><div class="ssos">${loginBtns()}</div>`; bindLogin(box); return; }
+  if (!u) { box.innerHTML = `<b class="at">기록을 안전하게 보관하세요</b><p class="as">로그인하면 기록이 저장돼서, 휴대폰을 바꿔도 이어서 할 수 있어요.</p><div class="ssos">${loginBtns()}</div><a class="pp" href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>`; bindLogin(box); return; }
   const m = u.user_metadata || {}, nm = m.full_name || m.name || m.nickname || m.user_name || (u.email || '').split('@')[0] || '회원';
   const si = A.syncInfo(), st = si.status === 'syncing' ? '저장하는 중…' : si.status === 'error' ? '저장이 잠시 안 됐어요. 연결되면 다시 저장해요.' : '기록이 저장돼 있어요';
-  box.innerHTML = `<div class="arow"><span class="av">${(nm[0] || '?').toUpperCase()}</span><div><b class="at">${nm}님</b><p class="as">${provName(u)} 계정 · ${st}</p></div></div><div class="aact"><button id="aOut">로그아웃</button><button id="aDel" class="del">회원 탈퇴</button></div>`;
+  box.innerHTML = `<div class="arow"><span class="av">${(nm[0] || '?').toUpperCase()}</span><div><b class="at">${nm}님</b><p class="as">${provName(u)} 계정 · ${st}</p></div></div><div class="aact"><button id="aOut">로그아웃</button><button id="aDel" class="del">회원 탈퇴</button></div><a class="pp" href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>`;
   $('#aOut').onclick = async () => { await A.signOut(); toast('로그아웃했어요. 이 휴대폰의 기록은 그대로 남아 있어요.'); };
   $('#aDel').onclick = () => {
     $('#sheetIn').innerHTML = `<h3>정말 탈퇴할까요?</h3><p class="s">서버에 저장된 계정과 운동 기록이 모두 지워지고 되돌릴 수 없어요. 이 휴대폰에 남은 기록도 함께 지워요.</p><button class="btn dark" id="dYes" style="background:#b3261e">탈퇴하기</button><button class="btn ghost" id="sx" style="margin-top:8px">취소</button>`;
