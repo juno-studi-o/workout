@@ -1,12 +1,13 @@
 import { createEngine } from './engine.js';
 import { EX, MUS, MUS_EN, ROLE, WEEKS, PLAN, POOL, ROUTINES, CONDS, SWAPS, FOCUS } from './exercises.js';
 import * as P from './progression.js';
+import * as A from './account.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const KEY = 'workout-app-v1';
-let S; try { S = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('santa-app-v1')) || P.newState(); } catch (e) { S = P.newState(); }
+let S; try { S = JSON.parse(localStorage.getItem(KEY)) || P.newState(); } catch (e) { S = P.newState(); }
 S.cond = S.cond || {}; S.rt = S.rt || {};
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
+const save = () => { S.updatedAt = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } A.changed(); };
 if (!S.gripV2) { if (S.grip) delete S.grip.chest; S.gripV2 = 1; save(); }   // 체스트 프레스 기본 = 가로 손잡이
 const today = () => window.__today || P.ymd(Date.now());
 
@@ -93,6 +94,41 @@ const INTRO = 'workout-intro-seen';
 const startApp = () => { $('#cover').classList.add('hide'); try { localStorage.setItem(INTRO, '1'); } catch (e) { } boot(); };
 $('#open').onclick = startApp;
 try { if (localStorage.getItem(INTRO)) { $('#cover').classList.add('hide'); boot(); } } catch (e) { }
+
+/* ---------- 계정: 구글·카카오로 시작하기, 기록 클라우드 저장 ---------- */
+const PROV = {
+  google: { t: 'Google로 시작하기', ic: '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>' },
+  kakao: { t: '카카오로 시작하기', ic: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#000" d="M12 3.2C6.6 3.2 2.2 6.6 2.2 10.9c0 2.8 1.9 5.2 4.6 6.6l-.9 3.4c-.1.3.3.6.6.4l4-2.7c.5.1 1 .1 1.5.1 5.4 0 9.8-3.4 9.8-7.8S17.4 3.2 12 3.2z"/></svg>' },
+  apple: { t: 'Apple로 시작하기', ic: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.7-1-2.7-4.1zM13.9 5c.7-.9 1.2-2 1.1-3.2-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.1 1.1.1 2.3-.6 3-1.5z"/></svg>' }
+};
+const loginBtns = () => A.CFG.providers.map(p => `<button class="sso ${p}" data-p="${p}">${PROV[p].ic}<span>${PROV[p].t}</span></button>`).join('');
+const bindLogin = root => root.querySelectorAll('.sso').forEach(b => b.onclick = async () => {
+  try { localStorage.setItem(INTRO, '1'); } catch (e) { }
+  b.disabled = true; try { await A.signIn(b.dataset.p); } catch (e) { b.disabled = false; toast('로그인을 시작하지 못했어요. 잠시 뒤 다시 눌러 주세요.'); }
+});
+function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); }
+if (A.enabled()) {
+  $('#coverLogin').innerHTML = loginBtns(); bindLogin($('#coverLogin'));
+  $('#open').className = 'skipLogin'; $('#open').textContent = '로그인 없이 둘러보기';
+}
+function setState(d) { for (const k of Object.keys(S)) delete S[k]; Object.assign(S, d); S.cond = S.cond || {}; S.rt = S.rt || {}; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } show(screen); }
+const provName = u => ({ google: 'Google', kakao: '카카오', apple: 'Apple' })[(u.app_metadata || {}).provider] || '';
+function renderAccount() {
+  const box = $('#acct'); if (!box) return;
+  if (!A.enabled()) { box.hidden = true; return; }
+  box.hidden = false; const u = A.me();
+  if (!u) { box.innerHTML = `<b class="at">기록을 안전하게 보관하세요</b><p class="as">로그인하면 기록이 저장돼서, 휴대폰을 바꿔도 이어서 할 수 있어요.</p><div class="ssos">${loginBtns()}</div>`; bindLogin(box); return; }
+  const m = u.user_metadata || {}, nm = m.full_name || m.name || m.nickname || m.user_name || (u.email || '').split('@')[0] || '회원';
+  const si = A.syncInfo(), st = si.status === 'syncing' ? '저장하는 중…' : si.status === 'error' ? '저장이 잠시 안 됐어요. 연결되면 다시 저장해요.' : '기록이 저장돼 있어요';
+  box.innerHTML = `<div class="arow"><span class="av">${(nm[0] || '?').toUpperCase()}</span><div><b class="at">${nm}님</b><p class="as">${provName(u)} 계정 · ${st}</p></div></div><div class="aact"><button id="aOut">로그아웃</button><button id="aDel" class="del">회원 탈퇴</button></div>`;
+  $('#aOut').onclick = async () => { await A.signOut(); toast('로그아웃했어요. 이 휴대폰의 기록은 그대로 남아 있어요.'); };
+  $('#aDel').onclick = () => {
+    $('#sheetIn').innerHTML = `<h3>정말 탈퇴할까요?</h3><p class="s">서버에 저장된 계정과 운동 기록이 모두 지워지고 되돌릴 수 없어요. 이 휴대폰에 남은 기록도 함께 지워요.</p><button class="btn dark" id="dYes" style="background:#b3261e">탈퇴하기</button><button class="btn ghost" id="sx" style="margin-top:8px">취소</button>`;
+    $('#sheet').classList.add('on'); $('#sx').onclick = closeSheet;
+    $('#dYes').onclick = async () => { $('#dYes').disabled = true; try { await A.deleteAccount(); localStorage.removeItem(KEY); setState(P.newState()); closeSheet(); toast('탈퇴가 끝났어요. 그동안 고마웠어요.'); } catch (e) { $('#dYes').disabled = false; toast('탈퇴를 처리하지 못했어요. 잠시 뒤 다시 해 주세요.'); } };
+  };
+}
+A.init({ getState: () => S, setState, onChange: () => { renderAccount(); if (A.me()) { $('#cover').classList.add('hide'); boot(); } } });
 
 /* ---------- 운동 상세 ---------- */
 /* 그립 그림: 위에서 본 어깨·손 너비 + 미는 방향 화살표 + 손목 일직선 */
@@ -405,6 +441,7 @@ function renderDaySum() {
   requestAnimationFrame(() => requestAnimationFrame(() => $$('#daySum .fg').forEach(c => c.style.strokeDashoffset = c.dataset.off)));
 }
 function renderLog() {
+  renderAccount();
   header(); renderDaySum();
   const t = today(), wk = S.days.filter(d => { const g = P.daysBetween(d, t); return g >= 0 && g < 7; }).length;
   let sets = 0; for (const id in S.ex) for (const h of S.ex[id].hist) sets += h.checks.filter(Boolean).length;
