@@ -409,6 +409,24 @@ body.resting #setbar{opacity:0;pointer-events:none}
 #setbar .sbGo:active{transform:scale(.97)}
 @media (max-width:360px){#setbar .sbGo span{display:none}#setbar .sbGo{font-size:22px}}
 body.has-setbar #s-detail{padding-bottom:96px}
+
+/* 성장 기록 차트 */
+.grow{padding:16px 16px 12px;margin-bottom:10px}
+.grow .gh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:2px}
+.grow .gh b{font-size:15px}.grow .gh span{font-size:12px;color:var(--sub)}
+.grow .gs{font-size:13px;color:var(--sub);margin:2px 0 10px}.grow .gs b{color:var(--ink);font-family:Urbanist,"IBM Plex Sans KR";font-size:15px}
+.grow svg{display:block;width:100%;height:auto;overflow:visible;font-family:Urbanist,"IBM Plex Sans KR",sans-serif}
+.grow .ax{font-size:10px;fill:var(--mute)}.grow .gl{stroke:rgba(29,26,24,.08);stroke-width:1}.grow .goal{stroke:var(--mute);stroke-width:1;stroke-dasharray:3 3}
+.grow .bar{fill:#5571e3}.grow .bar.dim{fill:rgba(85,113,227,.35)}.grow .hit{fill:transparent;cursor:pointer}
+.grow .ln{fill:none;stroke:#5571e3;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.grow .dot{fill:#5571e3;stroke:#fbf8f5;stroke-width:2}
+.grow .vl{font-size:11px;font-weight:700;fill:var(--ink)}
+.grow .tipbox{fill:var(--ink)}.grow .tiptx{font-size:11px;fill:#fff;font-weight:600}
+.grow .chips{display:flex;gap:6px;overflow-x:auto;margin:0 -2px 10px;padding:0 2px 2px;scrollbar-width:none}.grow .chips::-webkit-scrollbar{display:none}
+.grow .chips button{flex:none;height:30px;padding:0 12px;border-radius:99px;border:1px solid rgba(29,26,24,.1);background:rgba(255,255,255,.55);font:600 12.5px "IBM Plex Sans KR";color:var(--sub)}
+.grow .chips button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.grow .pseg{display:grid;grid-template-columns:repeat(4,1fr);margin:0 0 14px}
+.grow .gsum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 12px}.grow .gsum div{display:flex;flex-direction:column;gap:2px}.grow .gsum b{font:700 20px Urbanist,"IBM Plex Sans KR";color:var(--ink)}.grow .gsum span{font-size:11.5px;color:var(--sub)}
+.grow .empty{font-size:13px;color:var(--sub);padding:14px 0 8px;line-height:1.6}
 </style></head>
 <body><div class="phone">
 
@@ -485,6 +503,9 @@ body.has-setbar #s-detail{padding-bottom:96px}
   <div class="card acct" id="acct" hidden></div>
   <div class="daysum card" id="daySum"></div>
   <div class="stat"><div><b id="stW">0</b><span>이번 주 운동</span></div><div><b id="stS">0</b><span>완료한 세트</span></div><div><b id="stK">-</b><span>스쿼트 최고 kg</span></div></div>
+  <div class="sec">활동 기록</div>
+  <div class="card grow" id="growWeek"></div>
+  <div class="card grow" id="growEx"></div>
   <div class="note" style="margin-top:14px"><span>💡</span><div id="modeNote"></div></div>
   <div class="sec">나에게 맞추기</div>
   <div class="card">
