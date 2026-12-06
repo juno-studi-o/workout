@@ -86,6 +86,7 @@ function show(s, noWarp) {
   if (s === 'map') boot().then(e => { $('#mapView .loading')?.remove(); e.mount($('#mapView'), 'map'); setRot($('#mapView'), false); e.setView($('#mapView .chip.on').dataset.mv); });
   if (s === 'detail' && !EX[cur].guide) boot().then(e => { $('#exView .loading')?.remove(); e.mount($('#exView'), 'ex'); setRot($('#exView'), false); if (e.S.ex !== cur || e.S.mode !== 'ex' || !e.__seen) { e.setEx(cur); e.setView(EX[cur].view || 'side'); e.__seen = true; } if ((S.grip || {})[cur]) e.setGrip(S.grip[cur]); e.setMistake(false); $('#mBtn').classList.remove('on'); $('#mcue').classList.remove('on'); syncChips(); });
   if (s === 'log') renderLog();
+  renderSetbar();
   window.scrollTo(0, 0);
 }
 $$('#tabs button').forEach(b => b.onclick = () => show(b.dataset.s));
@@ -290,6 +291,44 @@ function onFrame({ ex, ph, i, roles, q }) {
 }
 
 /* 기록 + 추천 */
+// 세트 체크(목록의 ✓와 아래 세트 바가 함께 써요)
+function checkSet(i) {
+  const e = EX[cur], id = cur, h = P.startToday(S, id, e, today(), recOpt()), ss = setsOf(id);
+  h.checks[i] = !h.checks[i]; P.markDay(S, today()); if (cond()) S.rt[today()] = routineToday();
+  if (h.checks[i]) { S.sess = S.sess || {}; const t = today(), n = Date.now(), o = S.sess[t]; S.sess[t] = o ? { a: Math.min(o.a, n), b: Math.max(o.b, n) } : { a: n, b: n }; }
+  h.done = h.checks.filter(Boolean).length >= ss; save(); renderLogbox();
+  if (!h.checks[i]) return;
+  N.tap(); N.keepAwake();
+  if (allDoneToday() && !S.ratings[today()]) { stopRest(); setTimeout(openSheet, 500); return; }
+  const left = ss - h.checks.filter(Boolean).length;
+  if (left > 0) startRest(restOf(id, i), `다음 ${Array.from({ length: ss }, (_, k) => k).find(k => !h.checks[k]) + 1}세트`);
+  else showNext(id);
+}
+/* ---------- 세트 바: 운동 화면 아래에 늘 떠 있는 실전 조작(무게 ± · 세트 완료) ---------- */
+function renderSetbar() {
+  let bar = $('#setbar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'setbar'; document.body.appendChild(bar); }
+  const on = screen === 'detail' && cur && EX[cur];
+  document.body.classList.toggle('has-setbar', !!on);
+  if (!on) { bar.classList.remove('on'); return; }
+  const e = EX[cur], h = P.startToday(S, cur, e, today(), recOpt()), ss = setsOf(cur);
+  const doneN = h.checks.filter(Boolean).length, next = Array.from({ length: ss }, (_, k) => k).find(k => !h.checks[k]);
+  const dots = Array.from({ length: ss }, (_, k) => `<i class="${h.checks[k] ? 'on' : k === next ? 'cur' : ''}"></i>`).join('');
+  const step = S.step || 2;
+  const load = e.track !== 'weight' ? `<b class="sbL">${e.reps}</b>`
+    : h.w == null ? `<button class="sbW" id="sbFind">무게 적기</button><b class="sbL">× ${h.reps}회</b>`
+    : `<button class="sbPm" id="sbMinus" aria-label="${step}kg 내리기">−</button><b class="sbL"><span id="sbKg">${h.w}</span>kg × ${h.reps}회</b><button class="sbPm" id="sbPlus" aria-label="${step}kg 올리기">+</button>`;
+  bar.innerHTML = next == null
+    ? `<div class="sbInfo"><small>${e.name}</small><b class="sbL">${ss}세트 다 했어요 👏</b></div><button class="sbGo" id="sbNext">다음 운동</button>`
+    : `<div class="sbInfo"><small><span class="sbDots">${dots}</span>${next + 1} / ${ss}세트</small><div class="sbLoad">${load}</div></div><button class="sbGo" id="sbCk" aria-label="${next + 1}세트 완료">✓<span>${next + 1}세트 완료</span></button>`;
+  bar.classList.add('on');
+  const setW = v => { h.w = Math.max(0, Math.round(v * 10) / 10); S.ex[cur].w = h.w; save(); renderLogbox(); N.tap(); };
+  if ($('#sbMinus')) $('#sbMinus').onclick = () => setW(h.w - step);
+  if ($('#sbPlus')) $('#sbPlus').onclick = () => setW(h.w + step);
+  if ($('#sbFind')) $('#sbFind').onclick = () => { $('#logbox').scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => $('#wIn') && $('#wIn').focus(), 400); };
+  if ($('#sbCk')) $('#sbCk').onclick = () => checkSet(next);
+  if ($('#sbNext')) $('#sbNext').onclick = () => { const nx = trackables().find(k => k !== cur && !isDone(k)); if (nx) openEx(nx); else show('today'); };
+}
 function renderLogbox() {
   const e = EX[cur], id = cur, h = P.startToday(S, id, e, today(), recOpt()), ss = setsOf(id);
   $('#dSub').textContent = subLine();
@@ -301,17 +340,8 @@ function renderLogbox() {
   $('#logbox').querySelectorAll('.setpick button').forEach(b => b.onclick = () => { S.plus = S.plus || {}; S.plus[today()] = b.dataset.p === '1'; save(); renderLogbox(); });
   const wIn = $('#wIn');
   if (wIn) wIn.onchange = () => { const v = parseFloat(wIn.value); h.w = isNaN(v) ? null : v; S.ex[id].w = h.w; save(); renderLogbox(); };
-  $$('#logbox .ck').forEach(b => b.onclick = () => {
-    const i = +b.dataset.i; h.checks[i] = !h.checks[i]; P.markDay(S, today()); if (cond()) S.rt[today()] = routineToday();
-    if (h.checks[i]) { S.sess = S.sess || {}; const t = today(), n = Date.now(), o = S.sess[t]; S.sess[t] = o ? { a: Math.min(o.a, n), b: Math.max(o.b, n) } : { a: n, b: n }; }
-    h.done = h.checks.filter(Boolean).length >= ss; save(); renderLogbox();
-    if (!h.checks[i]) return;
-    N.tap(); N.keepAwake();
-    if (allDoneToday() && !S.ratings[today()]) { stopRest(); setTimeout(openSheet, 500); return; }
-    const left = ss - h.checks.filter(Boolean).length;
-    if (left > 0) startRest(restOf(id, i), `다음 ${Array.from({ length: ss }, (_, k) => k).find(k => !h.checks[k]) + 1}세트`);
-    else showNext(id);
-  });
+  $$('#logbox .ck').forEach(b => b.onclick = () => checkSet(+b.dataset.i));
+  renderSetbar();
   rxBox();
 }
 function rxBox() {
@@ -327,8 +357,8 @@ const REST_BIG = ['squat', 'smsquat', 'boxsq', 'rdl', 'smrdl', 'legpress', 'hipt
 const restOf = (id, i) => { const e = EX[id]; if (e.rest) return e.rest; if (e.track !== 'weight') return 30;
   const base = REST_BIG.includes(id) ? 120 : REST_SMALL.includes(id) ? 60 : 90; return base + (cond() === 'fresh' && plus() && i >= 2 ? 30 : 0); };
 let rEnd = 0, rTot = 0, rT = null;
-function restUI(html) { let el = $('#rest'); if (!el) { el = document.createElement('div'); el.id = 'rest'; document.body.appendChild(el); } el.innerHTML = html; el.classList.add('on'); return el; }
-function stopRest() { clearInterval(rT); rT = null; N.restCancel(); const el = $('#rest'); if (el) el.classList.remove('on'); }
+function restUI(html) { let el = $('#rest'); if (!el) { el = document.createElement('div'); el.id = 'rest'; document.body.appendChild(el); } el.innerHTML = html; el.classList.add('on'); document.body.classList.add('resting'); return el; }
+function stopRest() { clearInterval(rT); rT = null; N.restCancel(); const el = $('#rest'); if (el) el.classList.remove('on'); document.body.classList.remove('resting'); }
 function startRest(sec, nextLbl) {
   clearInterval(rT); rTot = sec; rEnd = Date.now() + sec * 1000;
   const el = restUI(`<svg class="ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><circle class="pg" cx="22" cy="22" r="19"/></svg><div class="rtx"><small>숨 고르기 · ${nextLbl}</small><b id="rTm">${mmss(sec)}</b></div><button id="rAdd">+30초</button><button id="rSkip" class="sk">건너뛰기</button>`);

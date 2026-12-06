@@ -97,4 +97,7 @@ export function changed() {
   clearTimeout(pushT);
   pushT = setTimeout(async () => { status = 'syncing'; emit(); await flush(); emit(); }, 1500);
 }
+// 인터넷이 다시 연결되거나 앱으로 돌아오면, 저장 못 한 기록을 다시 보내요
+window.addEventListener('online', () => { if (user && status === 'error') changed(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && user && status === 'error') changed(); });
 window.addEventListener('pagehide', () => { if (pushT) { clearTimeout(pushT); flush(); } });
