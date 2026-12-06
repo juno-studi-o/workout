@@ -19,6 +19,127 @@ export const ROLE = {
   T: { t: '운동되는 부위', c: '#E8322A' }   // 반짝이는 빨강: 이 운동의 핵심 부위
 };
 
+
+/* 앉아서 하는 하체 기구(레그 익스텐션·레그 컬·힙 어덕션·어브덕션): 의자·등받이·패드를 몸 위치에 맞춰 그림 */
+const LEGM = {
+  l2: X => X.bind('lowerleg01.L').distanceTo(X.bind('foot.L')),
+  mid: (X, n) => X.wp(n + '.L').add(X.wp(n + '.R')).multiplyScalar(.5),
+  hands(q, X) {
+    const o = {}, hc = LEGM.mid(X, 'upperleg01').add(X.V(0, -(q.lift || 0), 0));
+    for (const s of ['L', 'R']) { const sg = s === 'L' ? 1 : -1, sh = X.wp('upperarm01.' + s), H = hc.clone().add(X.V(sg * 2.75, .35, .1)); o[s] = { H, x: H.clone().sub(sh).normalize(), palm: X.V(-sg, 0, 0) }; }
+    o.pole = s => X.V((s === 'L' ? 1 : -1) * 1, -.2, -1); return o;
+  },
+  base(q, X, P) {   // 의자 + 등받이 + 받침 + 손잡이
+    const G = X.ground, hc = LEGM.mid(X, 'upperleg01'), kn = LEGM.mid(X, 'lowerleg01'), top = hc.y - .95 - (q.lift || 0);
+    const z0 = hc.z - 1.0, z1 = Math.max(hc.z + 1.2, kn.z - .45), sp = X.wp('spine02'), fw = X.fwd(), up = X.up();
+    const seatZ = (z0 + z1) / 2;
+    P.push({ k: 'box', s: [3.4, .5, z1 - z0], p: X.V(0, top - .25, seatZ), m: 'pad' });
+    P.push({ k: 'box', s: [.7, top - .5 - G, .7], p: X.V(0, (top - .5 + G) / 2, seatZ), m: 'frame' });
+    P.push({ k: 'box', s: [3.6, .3, 7], p: X.V(0, G + .15, seatZ - .5), m: 'frame' });
+    const pr = (q.pw0 ?? q.pw) * Math.PI / 180, hc0 = hc.clone().add(X.V(0, -(q.lift || 0), 0)), up0 = X.V(0, Math.cos(pr), Math.sin(pr)), bk = X.V(0, up0.z, -up0.y);   // 등받이: 기본 자세 기준으로 고정(실수 동작에도 제자리)
+    P.push({ k: 'box', s: [3, 6.8, .55], p: hc0.clone().add(up0.clone().multiplyScalar(3.7)).add(bk.multiplyScalar(1.45)), q: X.quatUp(up0), m: 'pad' });
+    for (const sg of [-1, 1]) {   // 옆 손잡이
+      const H = hc.clone().add(X.V(sg * 2.75, .35 - (q.lift || 0), .1));
+      P.push({ k: 'cyl', s: [.15, 1.1, .15], p: H.clone(), rx: 90, m: 'pad' });
+      P.push({ k: 'box', s: [.2, .2, 1.6], p: X.V(sg * 2.75, top - .1, H.z - .3), m: 'frame' });
+      P.push({ k: 'box', s: [.2, Math.max(.1, H.y - top), .2], p: X.V(sg * 2.75, (H.y + top) / 2, H.z - .9), m: 'frame' });
+    }
+    return { G, hc, kn, top, seatZ };
+  },
+  bar(P, a, b, r, m) { const d = b.clone().sub(a); P.push({ k: 'cyl', s: [r, d.length(), r], p: a.clone().add(b).multiplyScalar(.5), q: LEGM.qUp(d), m }); },   // 두 점을 잇는 막대
+  qUp: null,
+  ext(q, X, kind) {   // 레그 익스텐션(패드: 정강이 앞) / 레그 컬(패드: 종아리 뒤 + 허벅지 위)
+    LEGM.qUp = X.quatUp; const P = [], b = LEGM.base(q, X, P), K = b.kn, A = LEGM.mid(X, 'foot'), u = A.clone().sub(K).normalize(), front = X.V(0, u.z, -u.y).normalize();
+    const side = kind === 'ext' ? 1 : -1, pc = K.clone().add(A.clone().sub(K).multiplyScalar(.84)).add(front.clone().multiplyScalar(side * .62));
+    P.push({ k: 'cyl', s: [.42, 3.8, .42], p: pc, rz: 90, m: 'pad' });   // 발목 패드
+    const piv = K.clone().add(X.V(0, 0, 0));
+    for (const sg of [-1, 1]) {
+      const pv = X.V(sg * 2.3, piv.y, piv.z), e = X.V(sg * 1.9, pc.y, pc.z);
+      P.push({ k: 'cyl', s: [.3, .5, .3], p: pv, rz: 90, m: 'steel' });
+      LEGM.bar(P, pv, e, .13, 'frame');
+      LEGM.bar(P, pv, X.V(sg * 2.3, b.top - .3, b.seatZ + 1.0), .16, 'frame');   // 회전축 받침
+    }
+    if (kind === 'curl') {   // 허벅지 고정 패드(무릎 바로 위를 위에서 누름)
+      const hc = b.hc, v = K.clone().sub(hc).normalize(), topN = X.V(0, v.z, -v.y).normalize(), tp = hc.clone().lerp(K, .8).add(topN.clone().multiplyScalar(1.0));
+      const tp0 = q.lift ? tp.clone().add(X.V(0, -(q.lift || 0), 0)) : tp;   // 실수(엉덩이 들림)에도 패드는 제자리
+      P.push({ k: 'cyl', s: [.4, 3.6, .4], p: tp0, rz: 90, m: 'pad' });
+      for (const sg of [-1, 1]) LEGM.bar(P, X.V(sg * 1.85, tp0.y, tp0.z), X.V(sg * 2.3, b.top - .3, tp0.z), .12, 'frame');
+    }
+    P.push({ k: 'box', s: [1.5, 7, 1.3], p: X.V(3.9, b.G + 3.5, b.hc.z - 1.2), m: 'frame' });   // 무게 원판 기둥
+    return P;
+  },
+  ab(q, X, dir) {   // 힙 어덕션(패드: 허벅지 안쪽) / 어브덕션(패드: 허벅지 바깥)
+    LEGM.qUp = X.quatUp; const P = [], b = LEGM.base(q, X, P);
+    for (const s of ['L', 'R']) {
+      const sg = s === 'L' ? 1 : -1, Hp = X.wp('upperleg01.' + s), K = X.wp('lowerleg01.' + s), A = X.wp('foot.' + s), v = K.clone().sub(Hp).normalize();
+      const out = X.V(v.z, 0, -v.x).normalize().multiplyScalar(sg), off = dir === 'in' ? -.82 : .82;
+      const pc = Hp.clone().lerp(K, .86).add(out.clone().multiplyScalar(off)), ry = Math.atan2(v.x, v.z) * 180 / Math.PI;
+      P.push({ k: 'box', s: [.45, 1.9, 1.7], p: pc, ry, m: 'pad' });   // 허벅지 패드
+      const pv = X.V(sg * .9, b.top - .75, b.hc.z + .4);
+      LEGM.bar(P, pv, pc.clone().add(X.V(0, -.9, 0)), .13, 'frame');
+      P.push({ k: 'box', s: [1.3, .22, 1.9], p: A.clone().add(X.V(0, -.62, .55)), ry, m: 'frame' });   // 발판
+      LEGM.bar(P, pv, A.clone().add(X.V(0, -.72, .2)), .1, 'frame');
+    }
+    P.push({ k: 'box', s: [1.5, 7, 1.3], p: X.V(0, b.G + 3.5, b.hc.z - 3.6), m: 'frame' });
+    return P;
+  }
+};
+
+/* 듀얼 케이블 머신(양쪽 타워·높이 조절 도르래): 타워·도르래·케이블·손잡이를 손 위치에 맞춰 그림 */
+const CX = {
+  sh: (X, s) => X.wp('upperarm01.' + s),
+  R: (X, s) => { const A = X.arm(s); return A.l1 + A.l2 + A.gc; },
+  orth(v, d) { const n = d.clone().normalize(); return v.clone().sub(n.multiplyScalar(v.dot(n))).normalize(); },
+  fly(q, X, a, b) {   // 플라이: 팔꿈치 살짝 굽힌 채 어깨에서 큰 호 (a: 시작 방향, b: 끝 방향, x는 바깥쪽이 +)
+    const t = q.t || 0, o = {};
+    for (const s of ['L', 'R']) {
+      const sg = s === 'L' ? 1 : -1, d0 = X.V(sg * a[0], a[1], a[2]).normalize(), d1 = X.V(sg * b[0], b[1], b[2]).normalize(), dir = d0.clone().lerp(d1, t).normalize();
+      const H = CX.sh(X, s).add(dir.clone().multiplyScalar(CX.R(X, s) * (q.bend ? .9 - .28 * t : .9)));
+      o[s] = { H, x: dir, palm: CX.orth(X.V(0, 0, 1).lerp(X.V(-sg, 0, 0), t), dir) };
+    }
+    o.pole = s => X.V((s === 'L' ? 1 : -1) * .35, -.5, -1); return o;
+  },
+  tower(P, X, pul, face) {   // 타워 기둥 + 도르래 + 원판 + 받침 (face: 도르래가 사람을 보는 방향)
+    LEGM.qUp = X.quatUp; const G = X.ground, Ht = Math.max(15, pul.y - G + 1.5), c = pul.clone().sub(face.clone().multiplyScalar(.75)), ry = Math.atan2(face.x, face.z) * 180 / Math.PI;
+    P.push({ k: 'box', s: [1.1, Ht, 1.1], p: X.V(c.x, G + Ht / 2, c.z), m: 'frame' });
+    P.push({ k: 'box', s: [.75, .75, .75], p: X.V(c.x + face.x * .4, pul.y, c.z + face.z * .4), m: 'frame' });
+    P.push({ k: 'cyl', s: [.33, .3, .33], p: pul.clone(), q: X.quatUp(X.V(face.z, 0, -face.x)), m: 'steel' });
+    P.push({ k: 'box', s: [1.8, 3, .9], p: X.V(c.x - face.x * 1.05, G + 1.8, c.z - face.z * 1.05), ry, m: 'frame' });
+    P.push({ k: 'box', s: [2.8, .3, 2.8], p: X.V(c.x - face.x * .5, G + .15, c.z - face.z * .5), ry, m: 'frame' });
+  },
+  d(P, X, h, pul) {   // 한 손 D손잡이
+    const ax = h.x.clone().cross(h.palm).normalize(), a0 = h.H.clone().sub(ax.clone().multiplyScalar(.42)), a1 = h.H.clone().add(ax.clone().multiplyScalar(.42)), A = h.H.clone().add(pul.clone().sub(h.H).normalize().multiplyScalar(.6));
+    LEGM.bar(P, a0, a1, .11, 'pad'); LEGM.bar(P, a0, A, .035, 'steel'); LEGM.bar(P, a1, A, .035, 'steel'); LEGM.bar(P, A, pul, .04, 'steel');
+  },
+  att(P, X, q, pul, type) {   // 손잡이: bar 일자바 · rope 로프 · v V바 · d1 두 손 D손잡이
+    LEGM.qUp = X.quatUp; const L = q.handT.L.H, R = q.handT.R.H, m = L.clone().add(R).multiplyScalar(.5), toP = pul.clone().sub(m).normalize(), d = R.clone().sub(L).normalize();
+    if (type === 'bar') {
+      LEGM.bar(P, L.clone().sub(d.clone().multiplyScalar(.6)), R.clone().add(d.clone().multiplyScalar(.6)), .09, 'steel');
+      for (const H of [L, R]) LEGM.bar(P, H.clone().sub(d.clone().multiplyScalar(.33)), H.clone().add(d.clone().multiplyScalar(.33)), .12, 'pad');
+      LEGM.bar(P, m, pul, .04, 'steel');
+    } else if (type === 'rope') {
+      const K = m.clone().add(toP.clone().multiplyScalar(.9));
+      for (const H of [L, R]) { const e = H.clone().add(H.clone().sub(K).normalize().multiplyScalar(.3)); LEGM.bar(P, K, e, .085, 'pad'); P.push({ k: 'cyl', s: [.19, .22, .19], p: e, q: X.quatUp(H.clone().sub(K)), m: 'pad' }); }
+      LEGM.bar(P, K, pul, .04, 'steel');
+    } else if (type === 'v') {
+      const A = m.clone().add(toP.clone().multiplyScalar(.75));
+      for (const H of [L, R]) { const u = H.clone().sub(A).normalize(); LEGM.bar(P, A, H.clone().add(u.clone().multiplyScalar(.3)), .08, 'steel'); LEGM.bar(P, H.clone().sub(u.clone().multiplyScalar(.3)), H.clone().add(u.clone().multiplyScalar(.3)), .12, 'pad'); }
+      LEGM.bar(P, A, pul, .04, 'steel');
+    } else {
+      const A = m.clone().add(toP.clone().multiplyScalar(.6)), a0 = L.clone().sub(d.clone().multiplyScalar(.3)), a1 = R.clone().add(d.clone().multiplyScalar(.3));
+      LEGM.bar(P, a0, a1, .11, 'pad'); LEGM.bar(P, a0, A, .035, 'steel'); LEGM.bar(P, a1, A, .035, 'steel'); LEGM.bar(P, A, pul, .04, 'steel');
+    }
+  },
+  cross(q, X, lvl, crossed) {   // 양쪽 타워(크로스오버): low 아래 · mid 어깨 · high 위. crossed: 손과 반대쪽 케이블(레터럴)
+    const P = [], b = X.bind('upperarm01.L'), G = X.ground, y = lvl === 'low' ? G + 1.0 : lvl === 'high' ? b.y + 4.6 : b.y - .3, z = crossed ? b.z + 1.2 : b.z - 2.8;
+    const pL = X.V(8.4, y, z), pR = X.V(-8.4, y, z);
+    CX.tower(P, X, pL, X.V(-1, 0, 0)); CX.tower(P, X, pR, X.V(1, 0, 0));
+    P.push({ k: 'box', s: [19.4, .6, .8], p: X.V(0, G + 15.3, z), m: 'frame' });
+    CX.d(P, X, q.handT.L, crossed ? pR : pL); CX.d(P, X, q.handT.R, crossed ? pL : pR);
+    return P;
+  }
+};
+
 export const EX = {
   squat: {
     setup: {
@@ -664,22 +785,6 @@ export const EX = {
     mcue: '발을 내리며 허리가 바닥에서 떠요',
     swap: ['데드버그', '팔만 번갈아(다리는 90° 고정)']
   },
-  catonly: {
-    setup: { title: '시작 세팅', steps: [['네발', '손은 어깨 아래, 무릎은 골반 아래. 손가락을 넓게 펴요.'], ['무릎', '무릎이 아프면 매트를 접어 받쳐요.']] },
-    name: '고양이 자세만 천천히', load: 'none', quad: true, track: 'reps', reps: '8회', sets: 1,
-    desc: '네발 자세에서 등을 둥글게 마는 동작만 천천히',
-    hold: { t: '손바닥 짚기', how: ['손은 어깨 아래, 손가락을 넓게 펴고 바닥을 밀어요.'], bad: '손목 쪽으로만 체중이 쏠리면 손목이 아파요.' },
-    phases: [['말기', '숨 내쉬며 꼬리뼈부터', 3, 'cat'], ['멈춤', '바닥을 밀어 등 넓히기', 1, 'hold'], ['돌아오기', '평평한 등으로', 2, 'back'], ['쉬기', '', 1, 'rest0']],
-    pose(t, mk) {
-      const c = Math.max(0, t);
-      return mk ? { P: -5 * c, L: 40 * c, T: 3 * c, C: 30 * c, scap: 0, knee: 90, ank: -45 } : { P: -12 * c, L: 26 * c, T: 30 * c, C: 28 * c, scap: 14 * c, knee: 90, ank: -45 };
-    },
-    roles: () => ({ abs: 'T', erector: 'B', delt: 'G', tricep: 'G' }),
-    checks: [['꼬리뼈부터 한 마디씩', () => true, ''], ['등 가운데까지 둥글게', q => (q.T || 0) >= 10, '허리만 말리고 등은 굳어 있어요']],
-    cues: ['손은 어깨 아래, 무릎은 골반 아래. 등은 평평하게.', '숨을 내쉬며 꼬리뼈부터 한 마디씩 둥글게 말아요.', '바닥을 밀어 날개뼈 사이를 넓히고, 천천히 돌아와요.'],
-    mcue: '허리만 한 번에 말리고 등(흉추)은 그대로예요',
-    swap: ['캣카우']
-  },
   bandpa: {
     setup: { title: '시작 세팅', steps: [['밴드', '가장 가벼운 밴드부터. 양끝을 어깨너비로 잡아요.'], ['자세', '팔은 가슴 높이로 앞으로 뻗고, 팔꿈치는 살짝만 굽혀요. 갈비뼈는 내리고 배에 힘.']] },
     grip: 1, name: '밴드 풀 어파트', load: 'none', prop: 'band', track: 'reps', reps: '12~15회', sets: 2, camD: 46,
@@ -811,28 +916,6 @@ export const EX = {
     mcue: '다리를 너무 높이 들어 허리가 젖혀지고 고개도 들려요',
     swap: ['캣카우', '데드버그']
   },
-  chaircc: {
-    setup: { title: '시작 세팅', steps: [['의자', '바퀴 없는 의자 앞쪽에 앉아 발은 골반너비로 바닥에.'], ['손', '손은 무릎 위에 가볍게 얹어요.']] },
-    name: '의자 캣카우', load: 'none', seated: true, box: { dz: -.4 }, track: 'reps', reps: '8회', sets: 1, camD: 50,
-    desc: '의자에 앉아 손을 무릎에 두고 등을 둥글게 말았다 펴기',
-    hold: { t: '손은 무릎 위', how: ['손바닥을 무릎 위에 편하게 얹고 손목은 곧게. 손으로 무릎을 살짝 밀면 등이 더 잘 말려요.'], bad: '손에 체중을 실어 버티면 어깨가 으쓱 올라가요.' },
-    phases: [['소', '숨 들이쉬며 가슴을 앞으로', 3, 'down'], ['멈춤', '', .8, 'hold'], ['돌아오기', '', 1.4, 'up'], ['고양이', '숨 내쉬며 등을 둥글게', 3, 'down2'], ['멈춤', '', .8, 'hold2'], ['돌아오기', '', 1.4, 'up2'], ['쉬기', '', .6, 'rest']],
-    pose(t, mk, side = 'L') {   // side L = 소(골반 앞으로·가슴 열기), R = 고양이(골반 말기·등 둥글게)
-      const cow = side === 'L';
-      if (mk) return cow ? { lean: 0, P: 10 * t, L: -30 * t, T: 0, C: -30 * t, elev: 6 * t } : { lean: 0, P: -4 * t, L: 30 * t, T: 2 * t, C: 30 * t, elev: 6 * t };
-      return cow ? { lean: -4 * t, P: 24 * t, L: -14 * t, T: -6 * t, C: -4 * t, scap: -10 * t } : { lean: 0, P: -14 * t, L: 22 * t, T: 26 * t, C: 22 * t, scap: 14 * t };   // P+: 골반 앞으로 기울기(가슴 앞으로), P−: 골반 뒤로 말기
-    },
-    hands(q, X) {
-      const o = {};
-      for (const s of ['L', 'R']) { const kn = X.wp('lowerleg01.' + s), sh = X.wp('upperarm01.' + s), H = kn.clone().add(X.V(0, .55, -.3)); o[s] = { H, x: H.clone().sub(sh), palm: X.V(0, -1, 0) }; }
-      o.pole = s => X.V((s === 'L' ? 1 : -1) * .6, -.4, -1); return o;
-    },
-    roles: ph => ph === 'down2' || ph === 'hold2' ? { abs: 'T', erector: 'B' } : { erector: 'T', abs: 'B' },
-    checks: [['허리만 꺾지 않기', q => (q.L || 0) >= -24, '허리만 과하게 꺾여요'], ['목은 길게', q => (q.C || 0) >= -20, '고개를 너무 젖혀요']],
-    cues: ['의자 앞쪽에 앉아 발은 바닥, 손은 무릎 위에.', '숨 들이쉬며 골반을 앞으로 기울이고 가슴을 열어요.', '숨 내쉬며 골반을 말고 등을 둥글게. 천천히 반복.'],
-    mcue: '등은 그대로 두고 허리와 목만 크게 꺾어요',
-    swap: ['캣카우', '고양이 자세만 천천히']
-  },
   inclpush: {
     name: '인클라인 푸시업', load: 'none', smithB: true, track: 'reps', reps: '8~12회', sets: 2, camY: -2, camZ: 3.5, camD: 60,
     bar: { y: 8.0, dz: 11.2 },
@@ -960,6 +1043,23 @@ export const EX = {
   },
   backext: {
     name: '백 익스텐션(45°)', load: 'none', free: true, track: 'reps', reps: '10~12회', sets: 2, camY: -3, camZ: 2, camD: 56,
+    parts: (q, X) => {   // 45° 백 익스텐션 기구: 발판 + 발목 롤러 + 경사 프레임 + 받침 기둥 (패드는 box)
+      LEGM.qUp = X.quatUp;
+      const P = [], G = X.ground, mid = n => X.wp(n + '.L').add(X.wp(n + '.R')).multiplyScalar(.5), A = mid('foot'), T = mid('toe1-1'), a = mid('upperleg01'), k = mid('lowerleg01');
+      const c = a.clone().lerp(k, .28), pad = c.clone().add(X.V(0, -.95, .95)), d = X.V(0, .7071, .7071), n = X.V(0, -.7071, .7071);
+      const ft = A.clone().lerp(T, .45); ft.y = G + .45;
+      P.push({ k: 'box', s: [3.4, .3, 3.2], p: ft.clone().add(X.V(0, -.15, 0)), m: 'pad' });   // 발판
+      const rol = k.clone().lerp(A, .86).sub(n.clone().multiplyScalar(.62));   // 발목 롤러(종아리 아래 뒤쪽)
+      P.push({ k: 'cyl', s: [.36, 3.4, .36], p: rol, rz: 90, m: 'pad' });
+      const top = pad.clone().add(n.clone().multiplyScalar(.75)), bot = X.V(0, G + .5, ft.z - 1.2);
+      for (const sg of [-1, 1]) {
+        LEGM.bar(P, X.V(sg * 1.2, bot.y, bot.z), X.V(sg * 1.2, top.y, top.z), .16, 'frame');   // 경사 프레임
+        LEGM.bar(P, X.V(sg * 1.9, rol.y, rol.z), X.V(sg * 1.5, ft.y - .1, ft.z - .9), .1, 'frame');   // 롤러 받침
+        LEGM.bar(P, X.V(sg * 1.2, top.y, top.z), X.V(sg * 1.2, G, top.z + .6), .16, 'frame');   // 앞 기둥
+      }
+      P.push({ k: 'box', s: [3.6, .25, top.z - bot.z + 2.6], p: X.V(0, G + .12, (top.z + bot.z) / 2), m: 'frame' });   // 바닥 받침
+      return P;
+    },
     box: { follow: true, at: X => { const a = X.wp('upperleg01.L').add(X.wp('upperleg01.R')).multiplyScalar(.5), k = X.wp('lowerleg01.L').add(X.wp('lowerleg01.R')).multiplyScalar(.5); const c = a.clone().lerp(k, .28); return { x: 0, cy: c.y - .95, h: 1.0, z: c.z + .95, w: 3.4, d: 1.4, rx: 45 }; } },   // 허벅지 앞(골반 바로 아래)을 받치는 패드
     desc: '45° 기구에서 엉덩이로 상체를 숙였다 일으키기',
     hold: { t: '팔은 가슴 앞에 모으기', how: ['팔을 가슴 앞에서 가볍게 교차하고 손목은 편하게. 목은 척추와 일직선.'], bad: '머리 뒤로 깍지 끼고 당기면 목이 꺾여요.' },
@@ -981,6 +1081,391 @@ export const EX = {
     cues: ['패드를 골반 바로 아래에 맞추고 몸을 일직선으로.', '등을 곧게 편 채 엉덩이를 접어 상체를 내려요.', '엉덩이를 조이며 몸이 일직선이 될 때까지만 올라와요.'],
     mcue: '내려갈 때 등이 말리고, 올라와서는 허리를 과하게 젖혀요',
     swap: ['덤벨 루마니안 데드리프트', '힙 쓰러스트']
+  },
+  lext: {
+    grip: 1, name: '레그 익스텐션', load: 'none', free: true, track: 'weight', range: [10, 15], conc: 'down', camY: -3.5, camZ: 2.5, camD: 56,
+    desc: '기구에 앉아 발목 앞 패드를 정강이로 밀어 무릎 펴기',
+    hold: { t: '옆 손잡이 잡기', how: ['의자 옆 손잡이를 가볍게 잡아 엉덩이가 뜨지 않게 눌러 줘요. 손목은 곧게.'], bad: '손잡이를 세게 당기며 몸을 뒤로 젖히면 허리가 뜨고 반동이 생겨요.' },
+    setup: { title: '머신 세팅', steps: [
+      ['등받이', '무릎 뒤가 의자 끝에 닿고, 무릎 관절(무릎 옆 가운데)이 기구 회전축과 일직선이 되게 등받이를 앞뒤로 맞춰요.'],
+      ['발목 패드', '정강이 아래쪽, 발등 바로 위(발목에서 손가락 두세 개 위)에 오게. 발등에 걸리면 발목이 꺾여요.'],
+      ['시작 각도', '무릎 약 90°에서 시작. 그보다 더 깊이 굽혀 시작하지 않아요.'],
+      ['시작 전 확인', '등과 엉덩이는 등받이·의자에 붙이고, 옆 손잡이를 잡아요.']
+    ], tip: '무릎이 회전축보다 앞이나 뒤에 있으면 펼 때 패드가 정강이를 문지르며 무릎에 부담이 가요.' },
+    phases: [['펴기', '발끝은 몸 쪽으로, 무릎을 끝까지', 1.8, 'down'], ['멈춤', '허벅지 앞을 1초 조이기', .8, 'hold'], ['내리기', '3초 동안 무릎 90°까지', 2.8, 'up'], ['아래에서', '원판을 내려놓지 않기', .5, 'rest']],
+    pose(t, mk) {
+      const pw = -12 - (mk ? 7 * t : 0), lift = mk ? .45 * t : 0, kn = mk ? Math.max(0, 88 - 96 * t) : 88 - 80 * t;
+      return { pw, pw0: -12, lift, lock: mk && t > .8, hipS: { L: 92 + pw + (mk ? 10 * t : 0), R: 92 + pw + (mk ? 10 * t : 0) }, kneeS: { L: kn, R: kn }, ankS: { L: mk ? -25 * t : 8, R: mk ? -25 * t : 8 }, L: mk ? -6 * t : 0, T: 0, C: 0, elev: mk ? 6 * t : 0 };
+    },
+    place: (q, X) => ({ pt: X.wp('upperleg01.L').add(X.wp('upperleg01.R')).multiplyScalar(.5), to: X.V(0, X.ground + LEGM.l2(X) + 1.5 + (q.lift || 0), 0) }),
+    hands: (q, X) => LEGM.hands(q, X),
+    parts: (q, X) => LEGM.ext(q, X, 'ext'),
+    roles: ph => ph === 'down' || ph === 'hold' ? { quad: 'T', abs: 'G', forearm: 'G' } : { quad: 'T', abs: 'G', forearm: 'G' },   // 대퇴사두근
+    checks: [
+      ['엉덩이는 의자에 붙인 채', q => (q.lift || 0) < .15, '반동으로 차올려 엉덩이가 의자에서 떠요'],
+      ['끝에서 무릎 살짝 여유', q => !q.lock, '끝에서 무릎을 쾅 잠가요'],
+      ['발끝은 몸 쪽으로', q => q.ankS.L >= 0, '발끝을 펴서 발목으로 차요']
+    ],
+    cues: [
+      '무릎 관절을 기구 회전축에 맞추고, 패드는 발목 바로 위 정강이에 와요. 등과 엉덩이는 붙이고 손잡이를 잡아요.',
+      '발끝을 몸 쪽으로 당긴 채 정강이로 패드를 밀어 무릎을 펴요. 반동 없이 허벅지 앞으로 들어 올려요.',
+      '끝에서 1초 허벅지 앞을 조이고, 무릎은 쾅 잠그지 않아요.',
+      '3초 동안 천천히 내리며 무릎 90°에서 멈춰요. 원판이 쿵 내려앉지 않게.'
+    ],
+    mcue: '반동으로 차올리며 엉덩이가 의자에서 뜨고 몸이 뒤로 젖혀져요. 끝에서 무릎을 쾅 잠그고 발끝도 펴져요',
+    swap: ['레그 프레스', '박스 스쿼트(맨몸)']
+  },
+  lcurl: {
+    grip: 1, name: '시티드 레그 컬', load: 'none', free: true, track: 'weight', range: [10, 15], conc: 'down', camY: -3.5, camZ: 2.5, camD: 56,
+    desc: '기구에 앉아 허벅지를 고정하고 발목 뒤 패드를 아래로 눌러 무릎 굽히기',
+    hold: { t: '옆 손잡이 잡기', how: ['옆 손잡이를 잡아 상체를 등받이에 붙여 둬요. 손목은 곧게.'], bad: '손잡이를 당기며 상체를 앞으로 숙이면 엉덩이가 들리고 허리로 당기게 돼요.' },
+    setup: { title: '머신 세팅', steps: [
+      ['등받이', '무릎 관절(무릎 옆 가운데)이 기구 회전축과 일직선이 되게 등받이를 앞뒤로 맞춰요.'],
+      ['종아리 패드', '발뒤꿈치 바로 위, 아킬레스건 위쪽 종아리 아래에 오게. 너무 위(종아리 가운데)면 무릎을 끝까지 못 굽혀요.'],
+      ['허벅지 패드', '무릎 바로 위 허벅지를 위에서 꾹 눌러 틈이 없게 내려요. 이 패드가 엉덩이가 뜨는 걸 막아요.'],
+      ['시작 전 확인', '다리는 거의 편 상태(무릎은 잠그지 않게)에서, 발끝을 몸 쪽으로 당겨요.']
+    ], tip: '허벅지 패드가 헐거우면 당길 때 엉덩이가 들리고 허리로 당기게 돼요.' },
+    phases: [['굽히기', '뒤꿈치로 패드를 아래·뒤로', 1.8, 'down'], ['멈춤', '허벅지 뒤를 1초 조이기', .8, 'hold'], ['펴기', '3초 동안 천천히', 2.8, 'up'], ['앞에서', '무릎 잠그지 않기', .5, 'rest']],
+    pose(t, mk) {
+      const pw = -10 + (mk ? 18 * t : 0), lift = mk ? .5 * t : 0, kn = mk ? 8 + 62 * t : 8 + 97 * t;
+      return { pw, pw0: -10, lift, part: mk, hipS: { L: 92 + pw - (mk ? 14 * t : 0), R: 92 + pw - (mk ? 14 * t : 0) }, kneeS: { L: kn, R: kn }, ankS: { L: mk ? -25 * t : 8, R: mk ? -25 * t : 8 }, L: mk ? 8 * t : 0, T: mk ? 6 * t : 0, C: 0 };
+    },
+    place: (q, X) => ({ pt: X.wp('upperleg01.L').add(X.wp('upperleg01.R')).multiplyScalar(.5), to: X.V(0, X.ground + LEGM.l2(X) + 1.5 + (q.lift || 0), 0) }),
+    hands: (q, X) => LEGM.hands(q, X),
+    parts: (q, X) => LEGM.ext(q, X, 'curl'),
+    roles: () => ({ ham: 'T', calf: 'G', forearm: 'G' }),   // 햄스트링
+    checks: [
+      ['허벅지·엉덩이는 고정', q => (q.lift || 0) < .15, '상체를 숙이며 엉덩이가 들려요'],
+      ['무릎을 90° 넘게 굽히기', q => !q.part, '반만 굽히고 다시 펴요'],
+      ['발끝은 몸 쪽으로', q => q.ankS.L >= 0, '발끝을 펴서 종아리로 당겨요']
+    ],
+    cues: [
+      '무릎 관절을 기구 회전축에 맞추고, 허벅지 패드로 무릎 위를 꾹 눌러 고정해요. 종아리 패드는 발뒤꿈치 바로 위.',
+      '발끝을 몸 쪽으로 당긴 채 뒤꿈치로 패드를 아래·뒤로 눌러 무릎을 90° 넘게 굽혀요.',
+      '끝에서 1초 허벅지 뒤를 조이고, 상체는 등받이에 붙인 채.',
+      '3초 동안 천천히 펴되 끝에서 무릎을 잠그지 않아요.'
+    ],
+    mcue: '상체를 앞으로 숙이며 엉덩이가 들리고, 발끝을 펴서 종아리로 당겨요. 무릎은 반만 굽혀요',
+    swap: ['덤벨 루마니안 데드리프트', '힙 쓰러스트']
+  },
+  hadd: {
+    grip: 1, name: '힙 어덕션(모으기)', load: 'none', free: true, view: 'front', track: 'weight', range: [12, 15], conc: 'down', camY: -3.5, camZ: 1, camD: 54,
+    desc: '기구에 기대 앉아 허벅지 안쪽 패드를 안으로 모으기',
+    hold: { t: '옆 손잡이 잡기', how: ['옆 손잡이를 가볍게 잡고 등과 엉덩이를 등받이에 붙여요.'], bad: '손잡이를 당기며 상체를 앞으로 튀어나오게 하면 반동이 생겨요.' },
+    setup: { title: '머신 세팅', steps: [
+      ['앉기', '등과 엉덩이를 등받이 끝까지 붙여 앉고, 발은 발판에 올려요.'],
+      ['패드', '무릎 바로 위 허벅지 안쪽에 패드가 오게 해요.'],
+      ['시작 너비', '시작 레버로 벌리는 폭을 정해요. 허벅지 안쪽이 살짝 당기는 정도까지만. 처음엔 좁게 시작해요.'],
+      ['시작 전 확인', '배에 힘, 허리는 등받이에. 무게는 15회를 깔끔하게 할 수 있을 만큼.']
+    ], tip: '벌리기(어브덕션) 기구와 헷갈리지 않게 패드가 다리 안쪽에 오는지 꼭 확인해요.' },
+    phases: [['모으기', '허벅지 안쪽으로 패드를 안으로', 1.8, 'down'], ['멈춤', '1초 꾹', .8, 'hold'], ['벌리기', '3초 동안 시작 너비까지', 2.8, 'up'], ['벌린 채', '원판 닿기 전 멈춤', .5, 'rest']],
+    pose(t, mk) {
+      const pw = -22 + (mk ? 18 * t : 0), ab = mk ? 3 + 52 * (1 - t) : 3 + 37 * (1 - t);
+      return { pw, pw0: -22, wide: mk, hipS: { L: 98 + pw, R: 98 + pw }, kneeS: { L: 96, R: 96 }, ankS: { L: 4, R: 4 }, abS: { L: ab, R: ab }, L: mk ? 10 * t : 0, T: mk ? 8 * t : 0, C: 0 };
+    },
+    place: (q, X) => ({ pt: X.wp('upperleg01.L').add(X.wp('upperleg01.R')).multiplyScalar(.5), to: X.V(0, X.ground + LEGM.l2(X) + 1.4, 0) }),
+    hands: (q, X) => LEGM.hands(q, X),
+    parts: (q, X) => LEGM.ab(q, X, 'in'),
+    roles: () => ({ adduct: 'T', abs: 'G', forearm: 'G' }),   // 내전근
+    checks: [
+      ['시작 너비는 살짝 당기는 정도', q => !q.wide, '시작을 너무 넓게 벌려 허벅지 안쪽이 과하게 늘어나요'],
+      ['상체는 등받이에', q => (q.pw || 0) <= -12, '모을 때 상체가 앞으로 튀어나와요']
+    ],
+    cues: [
+      '등과 엉덩이를 등받이에 붙이고 발은 발판에. 패드는 무릎 바로 위 허벅지 안쪽.',
+      '숨 내쉬며 허벅지 안쪽 힘으로 패드를 모아요. 무릎이 아니라 허벅지 안쪽으로 미는 느낌.',
+      '모은 채 1초 꾹, 상체는 등받이에 그대로.',
+      '3초 동안 천천히 벌리며 시작 너비에서 멈춰요. 원판이 쿵 닿지 않게.'
+    ],
+    mcue: '시작을 너무 넓게 벌려 허벅지 안쪽이 과하게 늘어나고, 모을 때 상체가 앞으로 튀어나오며 반동을 써요',
+    swap: ['고블릿 스쿼트', '리버스 런지']
+  },
+  habd: {
+    grip: 1, name: '힙 어브덕션(벌리기)', load: 'none', free: true, view: 'front', track: 'weight', range: [12, 15], conc: 'down', camY: -3.5, camZ: 1, camD: 54,
+    desc: '기구에 기대 앉아 허벅지 바깥 패드를 바깥으로 벌리기',
+    hold: { t: '옆 손잡이 잡기', how: ['옆 손잡이를 가볍게 잡고 등과 엉덩이를 등받이에 붙여요.'], bad: '손잡이를 당기며 허리를 젖히면 엉덩이가 들썩여요.' },
+    setup: { title: '머신 세팅', steps: [
+      ['앉기', '등과 엉덩이를 등받이 끝까지 붙여 앉고, 발은 발판에 올려요.'],
+      ['패드', '무릎 바로 위 허벅지 바깥쪽에 패드가 오게 해요.'],
+      ['시작 너비', '다리를 모은 상태(무릎이 거의 붙은 정도)에서 시작해요.'],
+      ['시작 전 확인', '배에 힘, 허리는 등받이에. 무게는 15회를 깔끔하게 할 수 있을 만큼.']
+    ], tip: '엉덩이 옆(중둔근)에 힘이 들어오는지 느껴 보세요. 허벅지 바깥만 뻐근하면 무게를 줄여요.' },
+    phases: [['벌리기', '무릎으로 패드를 바깥으로', 1.8, 'down'], ['멈춤', '엉덩이 옆을 1초 조이기', .8, 'hold'], ['모으기', '3초 동안 천천히', 2.8, 'up'], ['모은 채', '원판 닿기 전 멈춤', .5, 'rest']],
+    pose(t, mk) {
+      const pw = -22 - (mk ? 6 * t : 0), ab = mk ? 3 + 47 * t : 3 + 37 * t, lift = mk ? .45 * t : 0;
+      return { pw, pw0: -22, lift, hipS: { L: 98 + pw, R: 98 + pw }, kneeS: { L: 96, R: 96 }, ankS: { L: 4, R: 4 }, abS: { L: ab, R: ab }, L: mk ? -14 * t : 0, T: 0, C: 0 };
+    },
+    place: (q, X) => ({ pt: X.wp('upperleg01.L').add(X.wp('upperleg01.R')).multiplyScalar(.5), to: X.V(0, X.ground + LEGM.l2(X) + 1.4 + (q.lift || 0), 0) }),
+    hands: (q, X) => LEGM.hands(q, X),
+    parts: (q, X) => LEGM.ab(q, X, 'out'),
+    roles: () => ({ glute: 'T', abs: 'G', forearm: 'G' }),   // 중둔근(엉덩이 옆)
+    checks: [
+      ['엉덩이는 의자에 붙인 채', q => (q.lift || 0) < .15, '엉덩이를 들썩이며 반동으로 벌려요'],
+      ['허리는 등받이에', q => (q.L || 0) >= -6, '허리를 젖혀 등받이에서 떠요']
+    ],
+    cues: [
+      '등과 엉덩이를 등받이에 붙이고 발은 발판에. 패드는 무릎 바로 위 허벅지 바깥.',
+      '숨 내쉬며 무릎으로 패드를 바깥으로 밀어 벌려요. 엉덩이 옆이 조이는 느낌.',
+      '벌린 채 1초, 허리와 엉덩이는 붙인 그대로.',
+      '3초 동안 천천히 모으며 원판이 닿기 전에 멈춰요.'
+    ],
+    mcue: '허리를 젖히고 엉덩이를 들썩이며 반동으로 크게 벌려요',
+    swap: ['사이드 플랭크', '힙 쓰러스트']
+  },
+  cfly: {
+    grip: 1, name: '케이블 플라이(가슴 가운데)', load: 'none', track: 'weight', range: [12, 15], conc: 'down', view: 'q', camD: 60, stance: { x: 1.5, rot: 4 },
+    desc: '양쪽 케이블을 어깨 높이에서 잡고 큰 원을 그리며 가슴 앞으로 모으기',
+    hold: { t: 'D손잡이 · 손바닥이 앞 → 끝에서 서로 마주 봄', how: ['손잡이 가운데를 손바닥 깊숙이 쥐고 엄지까지 감싸요. 손목은 전완과 일직선.', '팔꿈치는 살짝 굽힌 각도를 처음부터 끝까지 그대로 둬요.'], bad: '손목을 뒤로 젖혀 손바닥으로 밀면 가슴 대신 손목·어깨 앞에 힘이 몰려요.' },
+    setup: { title: '케이블 세팅', steps: [['도르래 높이', '양쪽 모두 어깨 높이(가슴 위쪽)에 맞춰요.'], ['손잡이', '양쪽에 D손잡이(한 손 손잡이)를 걸어요.'], ['서는 위치', '두 케이블 가운데에서 손잡이를 잡고 한 발 앞으로 나와요. 발은 골반너비나 앞뒤로 살짝 엇갈리게.'], ['시작 자세', '상체를 10° 정도만 숙이고, 팔꿈치를 살짝 굽혀 팔을 옆으로 벌린 데서 시작해요. 가슴은 들고 어깨는 내려요.']], tip: '무게보다 가슴이 늘어났다 조여지는 느낌이 먼저예요. 처음엔 가볍게.' },
+    phases: [['모으기', '팔꿈치 각도 그대로 큰 원을 그리며', 1.6, 'down'], ['멈춤', '가슴 가운데를 1초 꾹', .7, 'hold'], ['벌리기', '가슴이 늘어나는 곳까지 천천히', 2.6, 'up'], ['숨 고르기', '', .5, 'rest']],
+    pose(t, mk) { return mk ? { knee: 10, hip: 12, L: 0, T: 10 * t, C: 8 * t, P: 0, ank: 'solve', ankRange: [-10, 15], elev: 12 * t, bend: 1 } : { knee: 10, hip: 12, L: 0, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], elev: -2, scap: -6 * (1 - t) }; },
+    hands: (q, X) => CX.fly(q, X, [.95, -.05, -.2], [-.22, -.08, 1]),
+    parts: (q, X) => CX.cross(q, X, 'mid'),
+    roles: () => ({ pec: 'T', delt: 'G', bicep: 'G', abs: 'G' }),
+    checks: [['팔꿈치 각도 고정', q => !q.bend, '팔꿈치를 굽혔다 펴며 미는 동작이 돼요'], ['어깨는 내린 채', q => (q.elev || 0) < 6, '어깨가 들리고 앞으로 말려요']],
+    cues: ['도르래는 어깨 높이, 손잡이를 잡고 한 발 앞으로. 가슴은 들고 어깨는 내려요.', '팔꿈치를 살짝 굽힌 각도 그대로, 큰 통을 안듯 원을 그리며 손을 가슴 앞으로 모아요.', '가운데서 1초 가슴을 꾹 조이고, 손이 서로 부딪히지 않게.', '가슴이 늘어나는 곳까지만 천천히 벌려요. 손이 어깨선 뒤로 너무 넘어가지 않게.'],
+    mcue: '팔꿈치를 굽혔다 펴며 미는 동작이 되고, 어깨가 들리며 앞으로 말려요',
+    swap: ['체스트 프레스 머신', '덤벨 벤치 프레스']
+  },
+  cflyl: {
+    grip: 1, name: '로우 투 하이 케이블 플라이(윗가슴)', load: 'none', track: 'weight', range: [12, 15], conc: 'down', view: 'q', camD: 60, stance: { x: 1.5, rot: 4 },
+    desc: '아래 도르래에서 손잡이를 위로 퍼 올리듯 얼굴 아래까지 모으기',
+    hold: { t: 'D손잡이 · 손바닥이 위·앞', how: ['손잡이를 손바닥 깊숙이 쥐고 손목은 곧게.', '팔꿈치는 살짝 굽힌 채 고정해요.'], bad: '손목을 위로 꺾어 퍼 올리면 손목에 부담이 가요.' },
+    setup: { title: '케이블 세팅', steps: [['도르래 높이', '양쪽 모두 가장 아래(무릎 아래)에 맞춰요.'], ['손잡이', '양쪽에 D손잡이를 걸어요.'], ['서는 위치', '가운데서 손잡이를 잡고 한 발 앞으로. 상체는 곧게 세워요.'], ['시작 자세', '팔을 몸 옆 아래로 비스듬히 내린 데서, 팔꿈치는 살짝 굽혀요.']], tip: '아래에서 위로 비스듬히 올라가는 선이 쇄골 아래 윗가슴 결과 같은 방향이에요.' },
+    phases: [['올려 모으기', '아래에서 위로 비스듬히, 큰 원으로', 1.6, 'down'], ['멈춤', '쇄골 아래 윗가슴을 1초', .7, 'hold'], ['내리기', '천천히 몸 옆 아래로', 2.6, 'up'], ['숨 고르기', '', .5, 'rest']],
+    pose(t, mk) { return mk ? { knee: 8, hip: -2, L: -12 * t, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], elev: 14 * t, bend: 1 } : { knee: 8, hip: 2, L: 0, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], elev: -2, scap: -6 }; },
+    hands: (q, X) => CX.fly(q, X, [.75, -.68, .05], [-.2, .32, 1]),
+    parts: (q, X) => CX.cross(q, X, 'low'),
+    roles: () => ({ pec: 'T', delt: 'G', bicep: 'G', abs: 'G' }),
+    checks: [['팔꿈치 각도 고정', q => !q.bend, '팔을 굽혀 앞으로 들어 올려요'], ['허리는 그대로', q => (q.L || 0) > -6, '허리를 젖혀 몸으로 퍼 올려요']],
+    cues: ['도르래는 가장 아래, 손잡이를 잡고 한 발 앞으로 나와 상체를 세워요.', '팔꿈치 각도 그대로, 아래에서 위로 비스듬히 큰 원을 그리며 턱 아래·가슴 위 높이로 모아요.', '모은 곳에서 1초, 윗가슴(쇄골 아래)을 조여요. 어깨는 내린 채.', '천천히 몸 옆 아래로 돌아가요.'],
+    mcue: '허리를 젖히고 어깨를 으쓱하며, 팔을 굽혀 앞으로 들어 올려요',
+    swap: ['스미스 벤치 프레스', '인클라인 푸시업']
+  },
+  cflyh: {
+    grip: 1, name: '하이 투 로우 케이블 플라이(아랫가슴)', load: 'none', track: 'weight', range: [12, 15], conc: 'down', view: 'q', camD: 60, stance: { x: 1.5, rot: 4 },
+    desc: '위 도르래에서 손잡이를 아래로 감싸 내리듯 배꼽 앞까지 모으기',
+    hold: { t: 'D손잡이 · 손바닥이 아래·앞', how: ['손잡이를 손바닥 깊숙이 쥐고 손목은 곧게.', '팔꿈치는 살짝 굽힌 채 고정해요.'], bad: '손목을 꺾어 누르면 손목·어깨 앞에 부담이 가요.' },
+    setup: { title: '케이블 세팅', steps: [['도르래 높이', '양쪽 모두 머리보다 높게(가장 위 근처) 맞춰요.'], ['손잡이', '양쪽에 D손잡이를 걸어요.'], ['서는 위치', '가운데서 손잡이를 잡고 한 발 앞으로. 상체를 15~20° 숙여요.'], ['시작 자세', '팔을 옆 위로 비스듬히 벌린 데서, 팔꿈치는 살짝 굽혀요. 가슴은 들고.']], tip: '위에서 아래로 내려오는 선이 아랫가슴 결과 같은 방향이에요.' },
+    phases: [['내려 모으기', '위에서 아래로 비스듬히, 큰 원으로', 1.6, 'down'], ['멈춤', '배꼽 앞에서 아랫가슴을 1초', .7, 'hold'], ['올리기', '천천히 옆 위로', 2.6, 'up'], ['숨 고르기', '', .5, 'rest']],
+    pose(t, mk) { return mk ? { knee: 12, hip: 18 + 14 * t, L: 0, T: 14 * t, C: 8 * t, P: 0, ank: 'solve', ankRange: [-10, 15], elev: 10 * t, bend: 1 } : { knee: 12, hip: 18, L: 0, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], elev: -2, scap: -6 * (1 - t) }; },
+    hands: (q, X) => CX.fly(q, X, [.75, .62, -.12], [-.2, -.5, 1]),
+    parts: (q, X) => CX.cross(q, X, 'high'),
+    roles: () => ({ pec: 'T', delt: 'G', lat: 'G', abs: 'G' }),
+    checks: [['팔꿈치 각도 고정', q => !q.bend, '팔을 굽혀 아래로 밀어요'], ['상체는 그대로', q => (q.T || 0) < 6, '몸을 숙이며 몸무게로 눌러요']],
+    cues: ['도르래는 높게, 손잡이를 잡고 한 발 앞으로. 상체는 15~20°만 숙이고 가슴은 들어요.', '팔꿈치 각도 그대로, 위에서 아래로 비스듬히 큰 원을 그리며 배꼽 앞에서 모아요.', '모은 곳에서 1초, 아랫가슴을 조여요.', '천천히 옆 위로 돌아가요. 어깨가 귀 쪽으로 끌려 올라가지 않게.'],
+    mcue: '몸을 숙이며 몸무게로 누르고, 팔을 굽혀 아래로 밀어요',
+    swap: ['체스트 프레스 머신', '덤벨 벤치 프레스']
+  },
+  sapd: {
+    grip: 1, name: '스트레이트 암 풀다운', load: 'none', track: 'weight', range: [12, 15], conc: 'down', camD: 58, camY: .5, stance: { x: 1.45, rot: 4 },
+    desc: '위 도르래의 바를 팔을 편 채 허벅지까지 당겨 내리기(광배근)',
+    grips: [
+      { k: 'bar', name: '일자바', t: '오버핸드 · 손등이 위, 어깨너비', how: ['바를 어깨너비로 손등이 위로 오게 잡고 엄지까지 감싸요.', '손목은 곧게, 바는 손바닥 아래쪽에 걸려요.'], bad: '손목을 꺾어 바를 누르면 팔 앞쪽에 힘이 몰려요.' },
+      { k: 'rope', name: '로프', t: '로프 · 손바닥이 서로 마주 봄', how: ['로프 매듭 바로 위를 엄지가 위로 오게 쥐어요.', '끝에서 양손을 살짝 벌려 허벅지 옆으로.'], bad: '손목을 굽혀 당기면 전완이 먼저 지쳐요.' }
+    ],
+    setup: { title: '케이블 세팅', steps: [['도르래 높이', '가장 위(머리보다 높게)에 맞춰요.'], ['손잡이', '일자바나 로프(그립 칸에서 바꿔 볼 수 있어요).'], ['서는 위치', '케이블 앞에서 두 발짝 물러나 엉덩이를 뒤로 빼고 상체를 30° 정도 숙여요. 무릎은 살짝.'], ['시작 자세', '팔을 편 채 눈높이 앞에서 바를 잡고, 어깨는 귀에서 멀리.']], tip: '팔꿈치는 살짝만 굽힌 채 고정. 팔이 아니라 겨드랑이(광배근)로 내린다는 느낌이에요.' },
+    phases: [['당겨 내리기', '팔은 편 채 큰 호를 그리며 허벅지까지', 1.6, 'down'], ['멈춤', '겨드랑이를 1초 조이기', .7, 'hold'], ['올리기', '눈높이까지 천천히', 2.6, 'up'], ['숨 고르기', '', .5, 'rest']],
+    pose(t, mk) { return mk ? { knee: 16, hip: 30 + 16 * t, L: 10 * t, T: 10 * t, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], bend: 1 } : { knee: 15, hip: 30, L: 0, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], scap: -8 * t, elev: -4 }; },
+    hands(q, X) {
+      const t = q.t || 0, g = (X.grip() || { k: 'bar' }).k, o = {}, ph = (118 - 103 * t) * Math.PI / 180;
+      for (const s of ['L', 'R']) {
+        const sg = s === 'L' ? 1 : -1, sh = CX.sh(X, s), dir = X.V(0, -Math.cos(ph), Math.sin(ph)), H = sh.clone().add(dir.clone().multiplyScalar(CX.R(X, s) * (q.bend ? .95 - .3 * t : .95)));
+        H.x = sg * (g === 'bar' ? 1.25 : .5 + .4 * t);
+        o[s] = { H, x: dir, palm: g === 'bar' ? X.V(0, -Math.sin(ph), -Math.cos(ph)) : X.V(-sg, 0, 0) };
+      }
+      o.pole = s => X.V((s === 'L' ? 1 : -1) * .4, .2, -1); return o;
+    },
+    parts: (q, X) => { const P = [], b = X.bind('upperarm01.L'), pul = X.V(0, b.y + 5.2, b.z + 7.5); CX.tower(P, X, pul, X.V(0, 0, -1)); CX.att(P, X, q, pul, (X.grip() || { k: 'bar' }).k); return P; },
+    roles: ph => ({ lat: 'T', tricep: 'G', trap: 'G', abs: 'G' }),
+    checks: [['팔은 편 채', q => !q.bend, '팔꿈치를 굽혀 푸시다운처럼 눌러요'], ['상체는 고정', q => (q.hip || 0) <= 32, '몸을 숙이며 몸무게로 당겨요']],
+    cues: ['도르래는 가장 위, 두 발짝 물러나 엉덩이를 뒤로 빼고 상체를 30° 숙여요.', '팔을 거의 편 채, 큰 호를 그리며 바를 허벅지까지 내려요. 겨드랑이로 누르는 느낌.', '끝에서 1초 광배근을 조이고, 어깨는 귀에서 멀리.', '눈높이까지 천천히 올라가며 등이 늘어나는 걸 느껴요.'],
+    mcue: '팔꿈치를 굽혀 푸시다운처럼 누르고, 몸을 숙이며 몸무게로 당겨요',
+    swap: ['랫 풀다운', '밴드 랫 풀다운']
+  },
+  cstrow: {
+    grip: 1, name: '스탠딩 케이블 로우', load: 'none', track: 'weight', range: [10, 12], conc: 'down', camD: 58, stance: { x: 1.5, rot: 4 },
+    desc: '가슴 높이 도르래의 V바를 서서 배 쪽으로 당기기',
+    hold: { t: 'V바(ㅅ자) · 손바닥이 서로 마주 봄', how: ['V바 양쪽 손잡이를 엄지가 위로 오게 잡아요.', '손목은 곧게, 팔꿈치는 몸통 가까이 뒤로.'], bad: '손목을 굽혀 감아 당기면 등 대신 팔이 먼저 지쳐요.' },
+    setup: { title: '케이블 세팅', steps: [['도르래 높이', '가슴~명치 높이에 맞춰요.'], ['손잡이', 'V바(ㅅ자)를 걸어요.'], ['서는 위치', '케이블을 보고 두 발짝 물러나, 무릎을 살짝 굽히고 엉덩이를 뒤로 빼 상체를 20~25° 숙여요.'], ['시작 자세', '팔을 앞으로 편 채 등은 곧게, 배에 힘. 어깨가 앞으로 끌려가지 않게.']], tip: '의자 없이 서서 하니 하체·코어로 몸을 단단히 고정하는 게 먼저예요.' },
+    phases: [['당기기', '팔꿈치를 뒤로, 날개뼈 모으기', 1.6, 'down'], ['멈춤', '배 앞에서 1초', .7, 'hold'], ['펴기', '팔을 천천히 앞으로', 2.6, 'up'], ['숨 고르기', '', .5, 'rest']],
+    pose(t, mk) { return mk ? { knee: 20, hip: 25 - 25 * t, L: -10 * t, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], elev: 12 * t, swing: t > .3 } : { knee: 20, hip: 25, L: 0, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], scap: 10 * t, elev: -2 }; },
+    hands(q, X) {
+      const t = q.t || 0, o = {}, b = X.bind('upperarm01.L'), pul = X.V(0, b.y - 1.6, b.z + 10), fw = X.fwd();
+      for (const s of ['L', 'R']) {
+        const sg = s === 'L' ? 1 : -1, sh = CX.sh(X, s), d = pul.clone().sub(sh).normalize(), Hs = sh.clone().add(d.multiplyScalar(CX.R(X, s) * .92)); Hs.x = sg * .38;
+        const He = X.wp('spine01').add(fw.clone().multiplyScalar(1.6)).add(X.V(sg * .42, -.2, 0)), H = Hs.lerp(He, t);
+        o[s] = { H, x: pul.clone().sub(H).normalize(), palm: X.V(-sg, 0, 0) };
+      }
+      o.pole = s => X.V((s === 'L' ? 1 : -1) * .35, -.4, -1); return o;
+    },
+    parts: (q, X) => { const P = [], b = X.bind('upperarm01.L'), pul = X.V(0, b.y - 1.6, b.z + 10); CX.tower(P, X, pul, X.V(0, 0, -1)); CX.att(P, X, q, pul, 'v'); return P; },
+    roles: () => ({ lat: 'T', trap: 'T', bicep: 'G', erector: 'G', forearm: 'G' }),
+    checks: [['상체 각도 고정', q => !q.swing, '몸을 뒤로 젖히며 반동으로 당겨요'], ['어깨는 내린 채', q => (q.elev || 0) < 6, '어깨가 귀 쪽으로 으쓱 올라가요']],
+    cues: ['도르래는 가슴 높이, V바를 잡고 두 발짝 물러나 무릎을 살짝 굽히고 상체를 20~25° 숙여요.', '팔꿈치를 몸통 옆으로 뒤로 보내며 V바를 배꼽 위로 당기고, 날개뼈를 모아요.', '끝에서 1초, 상체 각도는 그대로.', '팔을 천천히 앞으로 펴며 등이 늘어나게. 허리는 곧게.'],
+    mcue: '몸을 뒤로 젖히며 반동으로 당기고 어깨가 으쓱 올라가요',
+    swap: ['시티드 로우 머신', '원암 덤벨 로우']
+  },
+  cfrontr: {
+    grip: 1, name: '케이블 프론트 레이즈', load: 'none', track: 'weight', range: [12, 15], conc: 'down', camD: 56, stance: { x: 1.5, rot: 4 },
+    desc: '아래 도르래를 등지고 서서 바를 어깨 높이까지 앞으로 들기',
+    grips: [
+      { k: 'bar', name: '일자바', t: '오버핸드 · 손등이 앞, 어깨너비', how: ['바를 손등이 앞을 보게 어깨너비로 잡아요. 엄지까지 감싸고 손목은 곧게.'], bad: '손목을 위로 꺾어 들면 손목에 부담이 가요.' },
+      { k: 'rope', name: '로프', t: '로프 · 손바닥이 서로 마주 봄', how: ['로프 매듭 바로 위를 엄지가 위로 오게 쥐어요. 어깨가 편한 분께 좋아요.'], bad: '로프를 몸 뒤로 끌어당기듯 흔들면 허리를 써요.' }
+    ],
+    setup: { title: '케이블 세팅', steps: [['도르래 높이', '가장 아래로 맞춰요.'], ['손잡이', '일자바나 로프.'], ['서는 위치', '케이블을 등지고 서서, 케이블이 두 다리 사이로 지나가게 해요. 한 발짝 앞으로.'], ['시작 자세', '바를 허벅지 앞에 두고 팔은 거의 편 채. 배에 힘, 어깨는 내려요.']] },
+    phases: [['들기', '팔은 편 채 어깨 높이까지', 1.6, 'down'], ['멈춤', '어깨 높이에서 1초', .6, 'hold'], ['내리기', '천천히 허벅지 앞까지', 2.6, 'up'], ['숨 고르기', '', .5, 'rest']],
+    pose(t, mk) { return mk ? { knee: 8, hip: -4 * t, L: -14 * t, T: -6 * t, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], elev: 14 * t, hi: 1 } : { knee: 8, hip: 4, L: 0, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], elev: -2 }; },
+    hands(q, X) {
+      const t = q.t || 0, g = (X.grip() || { k: 'bar' }).k, o = {}, ph = (12 + (q.hi ? 105 : 78) * t) * Math.PI / 180;
+      for (const s of ['L', 'R']) {
+        const sg = s === 'L' ? 1 : -1, dir = X.V(0, -Math.cos(ph), Math.sin(ph)), H = CX.sh(X, s).add(dir.clone().multiplyScalar(CX.R(X, s) * .95)); H.x = sg * (g === 'bar' ? 1.0 : .45);
+        o[s] = { H, x: dir, palm: g === 'bar' ? X.V(0, -Math.sin(ph), -Math.cos(ph)) : X.V(-sg, 0, 0) };
+      }
+      o.pole = s => X.V((s === 'L' ? 1 : -1) * .5, -.3, -1); return o;
+    },
+    parts: (q, X) => { const P = [], b = X.bind('upperarm01.L'), pul = X.V(0, X.ground + 1.0, b.z - 4.5); CX.tower(P, X, pul, X.V(0, 0, 1)); CX.att(P, X, q, pul, (X.grip() || { k: 'bar' }).k); return P; },
+    roles: () => ({ delt: 'T', trap: 'G', abs: 'G', forearm: 'G' }),
+    checks: [['몸통은 고정', q => (q.L || 0) > -6, '허리를 젖혀 반동으로 들어요'], ['어깨 높이까지만', q => !q.hi, '머리 위까지 너무 높이 들어요']],
+    cues: ['도르래는 가장 아래, 케이블을 등지고 다리 사이로 지나가게 서요.', '팔은 거의 편 채 바를 앞으로 들어 어깨 높이까지. 어깨는 내린 채.', '어깨 높이에서 1초.', '천천히 허벅지 앞까지 내려요. 몸이 앞뒤로 흔들리지 않게.'],
+    mcue: '허리를 젖히고 어깨를 으쓱하며 반동으로 머리 위까지 들어요',
+    swap: ['덤벨 숄더 프레스', '밴드 풀 어파트']
+  },
+  clat: {
+    grip: 1, name: '케이블 레터럴 레이즈', load: 'none', track: 'weight', range: [12, 15], conc: 'down', view: 'front', camD: 60, stance: { x: 1.5, rot: 4 },
+    desc: '양쪽 아래 도르래를 엇갈려 잡고 팔을 옆으로 어깨 높이까지 들기',
+    hold: { t: 'D손잡이 · 엇갈려 잡기', how: ['오른쪽 케이블은 왼손, 왼쪽 케이블은 오른손으로 잡아 케이블이 몸 앞에서 X자로 엇갈려요.', '손목은 곧게, 새끼손가락이 엄지보다 살짝 높지 않게 수평으로.'], bad: '손목을 꺾어 손으로 들면 어깨 대신 손목·승모근이 일해요.' },
+    setup: { title: '케이블 세팅', steps: [['도르래 높이', '양쪽 모두 가장 아래로.'], ['손잡이', '양쪽에 D손잡이.'], ['서는 위치', '두 케이블 가운데, 케이블을 엇갈려 잡고 반 발짝 앞으로.'], ['시작 자세', '손은 몸 앞 아래에서, 팔꿈치는 살짝 굽혀 고정. 어깨는 내려요.']], tip: '케이블은 맨 아래에서부터 장력이 걸려 덤벨보다 아래 구간이 더 잘 느껴져요. 가볍게 시작해요.' },
+    phases: [['들기', '팔꿈치부터 옆으로, 어깨 높이까지', 1.6, 'down'], ['멈춤', '1초', .6, 'hold'], ['내리기', '천천히 몸 앞 아래로', 2.6, 'up'], ['숨 고르기', '', .5, 'rest']],
+    pose(t, mk) { return mk ? { knee: 8, hip: 4, L: -8 * t, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], elev: 16 * t, bend: 1 } : { knee: 8, hip: 6, L: 0, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], elev: -3 }; },
+    hands(q, X) {
+      const t = q.t || 0, o = {};
+      for (const s of ['L', 'R']) {
+        const sg = s === 'L' ? 1 : -1, d0 = X.V(sg * .18, -1, .32).normalize(), d1 = X.V(sg, -.06, .3).normalize(), dir = d0.lerp(d1, t).normalize();
+        const H = CX.sh(X, s).add(dir.clone().multiplyScalar(CX.R(X, s) * (q.bend ? .92 - .22 * t : .92)));
+        o[s] = { H, x: dir, palm: CX.orth(X.V(-sg * .5, 0, -.8).lerp(X.V(0, -1, 0), t), dir) };
+      }
+      o.pole = s => X.V((s === 'L' ? 1 : -1), .4, -.4); return o;
+    },
+    parts: (q, X) => CX.cross(q, X, 'low', true),
+    roles: () => ({ delt: 'T', trap: 'G', abs: 'G' }),
+    checks: [['어깨는 내린 채', q => (q.elev || 0) < 6, '어깨를 으쓱 올려 승모근으로 들어요'], ['팔꿈치 각도 고정', q => !q.bend, '팔을 굽혀 손으로 끌어올려요']],
+    cues: ['도르래는 양쪽 가장 아래, 케이블을 엇갈려 잡고 가운데 서요.', '팔꿈치를 살짝 굽힌 채, 팔꿈치부터 옆으로 들어 어깨 높이까지.', '어깨 높이에서 1초, 어깨는 귀에서 멀리.', '천천히 몸 앞 아래로 돌아와요.'],
+    mcue: '어깨를 으쓱 올리고 몸을 젖히며, 팔을 굽혀 손으로 끌어올려요',
+    swap: ['덤벨 숄더 프레스', '밴드 풀 어파트']
+  },
+  cshrug: {
+    grip: 1, name: '케이블 슈러그', load: 'none', track: 'weight', range: [12, 15], conc: 'down', camD: 52, camY: 1, stance: { x: 1.45, rot: 4 },
+    desc: '아래 도르래의 바를 팔을 편 채 어깨만 귀 쪽으로 으쓱 올리기',
+    hold: { t: '오버핸드 · 어깨너비', how: ['바를 손등이 앞을 보게 어깨너비로 잡아요.', '팔은 힘을 빼고 갈고리처럼, 손목은 곧게.'], bad: '팔을 굽혀 당기면 이두가 대신 들어요.' },
+    setup: { title: '케이블 세팅', steps: [['도르래 높이', '가장 아래로.'], ['손잡이', '일자바.'], ['서는 위치', '케이블을 보고 한 발짝 앞에 서서 바를 허벅지 앞에 둬요.'], ['시작 자세', '팔은 편 채, 가슴은 들고 턱은 살짝 당겨요.']] },
+    phases: [['올리기', '어깨를 귀 쪽으로 곧게 위로', 1.2, 'down'], ['멈춤', '위에서 1초', .8, 'hold'], ['내리기', '천천히 끝까지', 2.0, 'up'], ['숨 고르기', '', .5, 'rest']],
+    pose(t, mk) { return mk ? { knee: 6, hip: 4, L: 0, T: 6 * t, C: 16 * t, P: 0, ank: 'solve', ankRange: [-10, 15], elev: 14 * t, bend: 1 } : { knee: 6, hip: 4, L: 0, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], elev: -4 + 26 * t }; },
+    hands(q, X) {
+      const t = q.t || 0, o = {};
+      for (const s of ['L', 'R']) {
+        const sg = s === 'L' ? 1 : -1, dir = X.V(0, -1, q.bend ? .12 + .5 * t : .12).normalize(), H = CX.sh(X, s).add(dir.clone().multiplyScalar(CX.R(X, s) * (q.bend ? .95 - .2 * t : .95))); H.x = sg * 1.05;
+        o[s] = { H, x: dir, palm: CX.orth(X.V(0, 0, -1), dir) };
+      }
+      o.pole = s => X.V((s === 'L' ? 1 : -1) * .5, 0, -1); return o;
+    },
+    parts: (q, X) => { const P = [], b = X.bind('upperarm01.L'), pul = X.V(0, X.ground + 1.0, b.z + 4.0); CX.tower(P, X, pul, X.V(0, 0, -1)); CX.att(P, X, q, pul, 'bar'); return P; },
+    roles: () => ({ trap: 'T', forearm: 'G', abs: 'G' }),
+    checks: [['곧게 위로', q => (q.C || 0) < 6, '어깨를 앞으로 굴리고 고개가 앞으로 빠져요'], ['팔은 편 채', q => !q.bend, '팔을 굽혀 당겨요']],
+    cues: ['도르래는 가장 아래, 바를 어깨너비로 잡고 팔은 편 채 서요.', '어깨를 귀 쪽으로 곧게 위로 으쓱 올려요. 굴리지 않아요.', '위에서 1초 꾹.', '천천히 끝까지 내려 어깨가 늘어나게.'],
+    mcue: '어깨를 앞으로 굴리며 고개가 빠지고, 팔을 굽혀 당겨요',
+    swap: ['페이스 풀', '밴드 풀 어파트']
+  },
+  ccurl: {
+    grip: 1, name: '케이블 컬', load: 'none', track: 'weight', range: [10, 15], conc: 'down', camD: 50, stance: { x: 1.45, rot: 6 },
+    desc: '아래 도르래의 바나 로프를 팔꿈치를 옆구리에 둔 채 감아 올리기',
+    grips: [
+      { k: 'bar', name: '일자바(언더핸드)', t: '언더핸드 · 손바닥이 앞, 어깨너비', how: ['바를 손바닥이 위로 오게 어깨너비로 잡고 엄지까지 감싸요.', '손목은 전완과 일직선.'], bad: '손목을 몸 쪽으로 말아 올리면 전완이 먼저 지쳐요.' },
+      { k: 'rope', name: '로프(해머)', t: '해머 컬 · 손바닥이 서로 마주 봄', how: ['로프 매듭 바로 위를 엄지가 위로 오게 쥐어요.', '상완근·상완요골근까지 같이 써요. 손목이 불편한 분께 좋아요.'], bad: '로프를 몸 앞으로 휘두르면 어깨가 대신 들어요.' }
+    ],
+    setup: { title: '케이블 세팅', steps: [['도르래 높이', '가장 아래로.'], ['손잡이', '일자바나 로프(그립 칸에서 바꿔 볼 수 있어요).'], ['서는 위치', '케이블을 보고 한 발짝 물러나 서요. 발은 골반너비.'], ['시작 자세', '팔꿈치를 옆구리에 붙이고 팔은 거의 편 채. 배에 힘.']], tip: '케이블은 아래에서부터 장력이 걸려 덤벨보다 처음 구간이 더 잘 느껴져요.' },
+    phases: [['감아 올리기', '팔꿈치는 옆구리에', 1.5, 'down'], ['멈춤', '위에서 1초 꾹', .6, 'hold'], ['내리기', '천천히 거의 펴질 때까지', 2.5, 'up'], ['숨 고르기', '', .5, 'rest']],
+    pose(t, mk) { return mk ? { knee: 6, hip: -4 - 8 * t, L: -6 * t, T: -6 * t, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], fl: t } : { knee: 6, hip: 0, L: 0, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15] }; },
+    hands(q, X) {
+      const o = {}, t = q.t || 0, fl = q.fl || 0, rope = (X.grip() || {}).k === 'rope';
+      for (const s of ['L', 'R']) {
+        const sg = s === 'L' ? 1 : -1, A = X.arm(s), sh = X.wp('upperarm01.' + s), ua = X.V(0, -1, .08 + fl * .55).normalize(), E = sh.clone().add(ua.multiplyScalar(A.l1)).add(X.V(sg * .1, 0, 0));
+        const a = (8 + 125 * t) * Math.PI / 180, dir = X.V(0, -Math.cos(a), Math.sin(a)), H = E.clone().add(dir.clone().multiplyScalar((A.l2 + A.gc) * .97)); H.x = sg * (rope ? .5 : 1.05);
+        o[s] = { H, x: dir, palm: rope ? X.V(-sg, 0, 0) : X.V(0, Math.sin(a), Math.cos(a)) };
+      }
+      o.pole = s => X.V((s === 'L' ? 1 : -1) * .05, -1, -.3); return o;
+    },
+    parts: (q, X) => { const P = [], b = X.bind('upperarm01.L'), pul = X.V(0, X.ground + 1.0, b.z + 4.2); CX.tower(P, X, pul, X.V(0, 0, -1)); CX.att(P, X, q, pul, (X.grip() || { k: 'bar' }).k); return P; },
+    roles: ph => ({ bicep: 'T', forearm: 'G', abs: 'G' }),
+    checks: [['팔꿈치는 옆구리에', q => !q.fl, '팔꿈치가 앞으로 나오며 어깨로 들어요'], ['몸통은 고정', q => (q.hip || 0) >= -2, '몸을 뒤로 젖혀 반동으로 들어요']],
+    cues: ['도르래는 가장 아래, 케이블을 보고 서서 팔꿈치를 옆구리에 붙여요.', '팔꿈치는 그 자리, 손만 감아 올려 어깨 앞까지.', '위에서 1초 이두를 꾹.', '천천히 거의 펴질 때까지 내려요. 끝까지 장력을 놓지 않게.'],
+    mcue: '몸을 뒤로 젖히며 반동으로 들고 팔꿈치가 앞으로 나와요',
+    swap: ['덤벨 컬']
+  },
+  cohtri: {
+    grip: 1, name: '로프 오버헤드 익스텐션', load: 'none', track: 'weight', range: [10, 15], conc: 'down', camD: 58, camY: 1, stance: { x: 1.5, rot: 4 },
+    desc: '케이블을 등지고 로프를 머리 뒤에서 앞 위로 펴기(삼두 긴 갈래)',
+    hold: { t: '로프 · 손바닥이 서로 마주 봄', how: ['로프 매듭 바로 위를 엄지가 위로 오게 쥐어요.', '손목은 곧게, 팔꿈치는 머리 옆에서 앞을 봐요.'], bad: '손목을 꺾어 로프를 밀면 손목에 부담이 가요.' },
+    setup: { title: '케이블 세팅', steps: [['도르래 높이', '머리 높이~조금 아래로 맞춰요.'], ['손잡이', '로프.'], ['서는 위치', '로프를 머리 뒤로 넘겨 잡고 케이블을 등진 채 한두 발짝 앞으로. 발은 앞뒤로 엇갈려도 좋아요.'], ['시작 자세', '상체를 25~30° 숙이고, 팔꿈치를 머리 옆에서 앞쪽을 보게 굽혀 로프가 머리 뒤에.']], tip: '팔을 머리 위로 올린 자세라 삼두의 긴 갈래가 늘어난 채 일해요. 가볍게 시작해요.' },
+    phases: [['펴기', '팔꿈치는 그 자리, 손만 앞 위로', 1.5, 'down'], ['멈춤', '거의 편 채 1초', .6, 'hold'], ['굽히기', '천천히 머리 뒤로', 2.5, 'up'], ['숨 고르기', '', .5, 'rest']],
+    pose(t, mk) { return mk ? { knee: 14, hip: 26, L: -14 * t, T: -6 * t, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], flare: 1 } : { knee: 14, hip: 28, L: 0, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], elev: 6 }; },
+    hands(q, X) {
+      const t = q.t || 0, o = {}, up = X.up(), fw = X.fwd();
+      for (const s of ['L', 'R']) {
+        const sg = s === 'L' ? 1 : -1, A = X.arm(s), sh = CX.sh(X, s), ua = up.clone().add(fw.clone().multiplyScalar(q.flare ? .55 * t + .06 : .06)).add(X.V(sg * (q.flare ? .5 * t : -.12), 0, 0)).normalize();
+        const E = sh.clone().add(ua.clone().multiplyScalar(A.l1)), bk = CX.orth(fw.clone().negate(), ua), a = (150 - 136 * t) * Math.PI / 180;
+        const f = ua.clone().multiplyScalar(Math.cos(a)).add(bk.multiplyScalar(Math.sin(a))).normalize(), H = E.clone().add(f.clone().multiplyScalar((A.l2 + A.gc) * .96));
+        o[s] = { H, x: f, palm: CX.orth(X.V(-sg, 0, 0), f) };
+      }
+      o.pole = s => X.up().add(X.fwd().multiplyScalar(.4)).add(X.V((s === 'L' ? 1 : -1) * .2, 0, 0)); return o;
+    },
+    parts: (q, X) => { const P = [], b = X.bind('upperarm01.L'), pul = X.V(0, b.y + .6, b.z - 6.5); CX.tower(P, X, pul, X.V(0, 0, 1)); CX.att(P, X, q, pul, 'rope'); return P; },
+    roles: () => ({ tricep: 'T', abs: 'G', delt: 'G' }),
+    checks: [['팔꿈치는 머리 옆에 고정', q => !q.flare, '팔꿈치가 벌어지고 앞으로 내려가요'], ['허리는 그대로', q => (q.L || 0) > -6, '허리를 젖혀 몸으로 밀어요']],
+    cues: ['도르래는 머리 높이, 로프를 머리 뒤로 잡고 케이블을 등져 한두 발짝 앞으로. 상체를 25~30° 숙여요.', '팔꿈치는 머리 옆 그 자리, 손만 앞 위로 밀어 팔을 거의 펴요.', '끝에서 1초 삼두를 꾹, 배에 힘.', '천천히 손을 머리 뒤로 굽혀요.'],
+    mcue: '팔꿈치가 벌어지며 앞으로 내려가고, 허리를 젖혀 몸으로 밀어요',
+    swap: ['덤벨 오버헤드 익스텐션', '케이블 푸시다운']
+  },
+  pallof: {
+    grip: 1, name: '팔로프 프레스', load: 'none', track: 'weight', range: [8, 12], conc: 'down', view: 'q', camD: 58, stance: { x: 1.75, rot: 4 },
+    desc: '옆에서 당기는 케이블을 가슴 앞에서 쭉 밀고, 몸이 돌아가지 않게 버티기',
+    hold: { t: '두 손으로 D손잡이 감싸기', how: ['손잡이를 한 손으로 쥐고 다른 손으로 그 위를 감싸요.', '손목은 곧게, 가슴 가운데 앞에 둬요.'], bad: '손잡이를 몸 옆으로 끌려가게 두면 버티는 운동이 안 돼요.' },
+    setup: { title: '케이블 세팅', steps: [['도르래 높이', '가슴 높이에 맞춰요.'], ['손잡이', 'D손잡이(한 손 손잡이).'], ['서는 위치', '케이블을 옆에 두고 서서, 케이블이 팽팽해질 만큼 옆으로 두세 발짝.'], ['시작 자세', '발은 어깨너비보다 조금 넓게, 무릎은 살짝. 손잡이를 가슴 앞에.']], tip: '움직이는 운동이 아니라 "안 돌아가게 버티는" 코어 운동이에요. 반대쪽도 같은 횟수로.' },
+    phases: [['밀기', '가슴 앞에서 팔을 쭉', 1.4, 'down'], ['버티기', '몸이 케이블 쪽으로 돌아가지 않게', 2.0, 'hold'], ['당겨오기', '천천히 가슴 앞으로', 1.6, 'up'], ['숨 고르기', '', .5, 'rest']],
+    pose(t, mk) { return mk ? { knee: 12, hip: 6, L: 0, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], rot: 22 * t, drift: 1 } : { knee: 12, hip: 6, L: 0, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], elev: -2 }; },
+    hands(q, X) {
+      const t = q.t || 0, o = {}, m = CX.sh(X, 'L').add(CX.sh(X, 'R')).multiplyScalar(.5), R = CX.R(X, 'L'), fw = X.fwd();
+      const C = m.clone().add(X.V(0, -2.1, 0)).add(fw.clone().multiplyScalar(1.3 + (R * .85 - 1.3) * t)).add(X.V(q.drift ? 1.8 * t : 0, 0, 0));
+      for (const s of ['L', 'R']) { const sg = s === 'L' ? 1 : -1, x = CX.orth(fw.clone().add(X.V(-sg * .6 * (1 - t), 0, 0)), X.V(0, 1, 0)); o[s] = { H: C.clone().add(X.V(sg * .17, 0, 0)), x, palm: CX.orth(X.V(-sg, 0, 0), x) }; }
+      o.pole = s => X.V((s === 'L' ? 1 : -1), -.7, -.2); return o;
+    },
+    parts: (q, X) => { const P = [], b = X.bind('upperarm01.L'), pul = X.V(8.5, b.y - 2.2, b.z + 1.0); CX.tower(P, X, pul, X.V(-1, 0, 0)); CX.att(P, X, q, pul, 'd1'); return P; },
+    roles: () => ({ abs: 'T', erector: 'G', delt: 'G', glute: 'G' }),
+    checks: [['몸통은 정면 그대로', q => !q.drift, '몸과 손이 케이블 쪽으로 돌아가요']],
+    cues: ['도르래는 가슴 높이, 케이블을 옆에 두고 팽팽해질 만큼 옆으로 서요. 발은 넓게, 무릎은 살짝.', '숨을 내쉬며 손잡이를 가슴 앞에서 정면으로 쭉 밀어요.', '팔을 편 채 2초, 몸이 케이블 쪽으로 돌아가지 않게 배와 엉덩이로 버텨요.', '천천히 가슴 앞으로 가져와요. 반대쪽도 같은 횟수.'],
+    mcue: '몸과 손이 케이블 쪽으로 끌려가며 돌아가요',
+    swap: ['데드버그', '사이드 플랭크']
+  },
+  wchop: {
+    grip: 1, name: '케이블 우드찹(위→아래)', load: 'none', track: 'weight', range: [10, 12], conc: 'down', view: 'q', camD: 60, stance: { x: 1.8, rot: 8 },
+    desc: '옆 위 도르래의 손잡이를 반대쪽 무릎 쪽으로 대각선으로 당겨 내리기',
+    hold: { t: '두 손으로 D손잡이', how: ['한 손으로 손잡이를 쥐고 다른 손으로 감싸요.', '팔은 거의 편 채 고정, 손목은 곧게.'], bad: '팔을 굽혀 당기면 몸통이 아니라 팔 운동이 돼요.' },
+    setup: { title: '케이블 세팅', steps: [['도르래 높이', '머리보다 높게.'], ['손잡이', 'D손잡이(로프도 가능).'], ['서는 위치', '케이블을 옆에 두고 두세 발짝 옆으로. 발은 어깨너비보다 넓게.'], ['시작 자세', '몸을 케이블 쪽으로 돌려 두 손으로 손잡이를 위에서 잡아요. 팔은 거의 편 채.']], tip: '팔이 아니라 가슴과 골반을 같이 돌리는 힘으로 내려요. 반대쪽도 같은 횟수.' },
+    phases: [['내려 당기기', '대각선으로 반대쪽 무릎 쪽까지', 1.4, 'down'], ['멈춤', '1초', .5, 'hold'], ['돌아가기', '천천히 위로 돌아오기', 2.2, 'up'], ['숨 고르기', '', .5, 'rest']],
+    pose(t, mk) { return mk ? { knee: 10, hip: 8 + 18 * t, L: 0, T: 16 * t, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], rot: 0, arms: 1 } : { knee: 10 + 14 * t, hip: 8 + 16 * t, L: 0, T: 0, C: 0, P: 0, ank: 'solve', ankRange: [-10, 15], rot: 34 - 66 * t }; },
+    hands(q, X) {
+      const t = q.t || 0, o = {}, m = CX.sh(X, 'L').add(CX.sh(X, 'R')).multiplyScalar(.5), R = CX.R(X, 'L');
+      const d0 = X.V(.8, .55, .45).normalize(), d1 = X.V(-.6, -.72, .55).normalize(), dir = d0.lerp(d1, t).normalize();
+      const C = m.clone().add(dir.clone().multiplyScalar(R * (q.arms ? .9 - .35 * t : .88))), w = CX.orth(X.V(0, 1, 0), dir).multiplyScalar(.2);
+      o.L = { H: C.clone().add(w), x: dir, palm: CX.orth(X.V(-1, 0, 0), dir) }; o.R = { H: C.clone().sub(w), x: dir, palm: CX.orth(X.V(1, 0, 0), dir) };
+      o.pole = s => X.V((s === 'L' ? 1 : -1), -.5, -.4); return o;
+    },
+    parts: (q, X) => { const P = [], b = X.bind('upperarm01.L'), pul = X.V(8.5, b.y + 4.2, b.z + 1.5); CX.tower(P, X, pul, X.V(-1, 0, 0)); CX.att(P, X, q, pul, 'd1'); return P; },
+    roles: () => ({ abs: 'T', delt: 'G', glute: 'G', lat: 'G' }),
+    checks: [['몸통으로 돌리기', q => !q.arms, '몸통은 그대로 두고 팔로만 당겨요']],
+    cues: ['도르래는 머리보다 높게, 케이블 옆에 서서 몸을 케이블 쪽으로 돌려 손잡이를 잡아요.', '팔은 거의 편 채, 가슴과 골반을 함께 돌리며 대각선으로 반대쪽 무릎 쪽까지 당겨 내려요.', '아래에서 1초, 등은 곧게.', '천천히 위로 돌아가요. 반대쪽도 같은 횟수.'],
+    mcue: '몸통은 그대로 두고 팔을 굽혀 당기며 등이 말려요',
+    swap: ['사이드 플랭크', '데드버그']
   },
   legpress: {
     grip: 1, name: '레그 프레스', load: 'none', free: true, stance: { x: 1.8, rot: 14 }, kneeUp: true, footPitch: 135, track: 'weight', range: [10, 12], camY: -3, camZ: 3, camD: 62,
@@ -1136,7 +1621,7 @@ export const EX = {
       '아프지 않은 범위에서 천천히. 허리·목 통증이 있거나 디스크 진단을 받았다면 전문가와 먼저 상의해요.'
     ],
     mcue: '척추가 분절되지 않고 허리만 한 번에 꺾여요. 등(흉추)은 굳어 있고 고개도 과하게 젖혀요',
-    swap: ['고양이 자세만 천천히', '의자에 앉아서 하는 캣카우']
+    swap: ['버드독', '흉추 회전']
   }
 };
 
@@ -1167,7 +1652,17 @@ export const PLAN = {
 };
 
 /* 부위 → 운동 */
-export const POOL = [['squat', ['glute', 'quad', 'adduct']], ['smsquat', ['quad', 'glute']], ['rdl', ['ham', 'glute', 'erector']], ['smrdl', ['ham', 'glute', 'erector']], ['catcow', ['erector', 'abs']], ['legpress', ['quad', 'glute']], ['rlunge', ['glute', 'quad']], ['smsplit', ['quad', 'glute']], ['hipthrust', ['glute', 'ham']], ['latpd', ['lat', 'bicep', 'trap']], ['aspull', ['lat', 'bicep', 'trap']], ['bandlat', ['lat', 'trap']], ['bandrow', ['lat', 'trap']], ['row', ['lat', 'trap', 'bicep']], ['dbrow1', ['lat', 'trap', 'bicep']], ['smrow', ['lat', 'trap', 'bicep']], ['chest', ['pec', 'tricep', 'delt']], ['dbbench', ['pec', 'tricep', 'delt']], ['smbench', ['pec', 'tricep', 'delt']], ['inclpush', ['pec', 'tricep']], ['dbsp', ['delt', 'tricep']], ['smsp', ['delt', 'tricep']], ['facepull', ['delt', 'trap']], ['deadbug', ['abs']], ['birddog', ['abs', 'erector']], ['dbarm', ['abs']], ['dbtoe', ['abs']], ['catonly', ['abs']], ['chaircc', ['erector', 'abs']], ['boxsq', ['quad', 'glute']], ['goodam', ['ham', 'glute']], ['bandpa', ['delt', 'trap']], ['rdfly', ['delt', 'trap']], ['sideplank', ['abs']], ['dbcurl', ['bicep', 'forearm']], ['cpush', ['tricep']], ['dboh', ['tricep']], ['smcalf', ['calf']], ['bwcalf', ['calf']], ['backext', ['erector', 'glute']], ['tspine', ['erector', 'trap']], ['hipflex', ['quad', 'glute']], ['wallang', ['trap', 'delt']], ['breath', ['abs']], ['incwalk', ['glute', 'calf']]];
+/* 부위 버튼(5분할 + 코어): 운동이 어느 칸에 들어가는지 */
+export const GROUPS = [
+  { k: 'chest', name: '가슴', mus: ['pec'], ids: ['chest', 'dbbench', 'smbench', 'inclpush', 'cfly', 'cflyl', 'cflyh'] },
+  { k: 'back', name: '등', mus: ['lat', 'trap', 'erector'], ids: ['latpd', 'aspull', 'row', 'cstrow', 'sapd', 'smrow', 'dbrow1', 'bandlat', 'bandrow', 'backext'] },
+  { k: 'shoulder', name: '어깨', mus: ['delt', 'trap'], ids: ['dbsp', 'smsp', 'clat', 'cfrontr', 'facepull', 'rdfly', 'bandfp', 'bandpa', 'cshrug', 'wallang'] },
+  { k: 'arm', name: '팔', mus: ['bicep', 'tricep', 'forearm'], ids: ['dbcurl', 'ccurl', 'cpush', 'cohtri', 'dboh'] },
+  { k: 'lower', name: '하체', mus: ['quad', 'glute', 'ham', 'adduct', 'calf'], ids: ['squat', 'smsquat', 'legpress', 'rdl', 'smrdl', 'hipthrust', 'rlunge', 'smsplit', 'boxsq', 'goodam', 'lext', 'lcurl', 'hadd', 'habd', 'smcalf', 'bwcalf', 'hipflex', 'incwalk'] },
+  { k: 'core', name: '코어', mus: ['abs'], ids: ['deadbug', 'birddog', 'pallof', 'wchop', 'sideplank', 'dbarm', 'dbtoe', 'catcow', 'tspine', 'breath'] }
+];
+
+export const POOL = [['squat', ['glute', 'quad', 'adduct']], ['smsquat', ['quad', 'glute']], ['rdl', ['ham', 'glute', 'erector']], ['smrdl', ['ham', 'glute', 'erector']], ['catcow', ['erector', 'abs']], ['legpress', ['quad', 'glute']], ['rlunge', ['glute', 'quad']], ['smsplit', ['quad', 'glute']], ['hipthrust', ['glute', 'ham']], ['latpd', ['lat', 'bicep', 'trap']], ['aspull', ['lat', 'bicep', 'trap']], ['bandlat', ['lat', 'trap']], ['bandrow', ['lat', 'trap']], ['row', ['lat', 'trap', 'bicep']], ['dbrow1', ['lat', 'trap', 'bicep']], ['smrow', ['lat', 'trap', 'bicep']], ['chest', ['pec', 'tricep', 'delt']], ['dbbench', ['pec', 'tricep', 'delt']], ['smbench', ['pec', 'tricep', 'delt']], ['inclpush', ['pec', 'tricep']], ['dbsp', ['delt', 'tricep']], ['smsp', ['delt', 'tricep']], ['facepull', ['delt', 'trap']], ['deadbug', ['abs']], ['birddog', ['abs', 'erector']], ['dbarm', ['abs']], ['dbtoe', ['abs']], ['boxsq', ['quad', 'glute']], ['goodam', ['ham', 'glute']], ['bandpa', ['delt', 'trap']], ['rdfly', ['delt', 'trap']], ['sideplank', ['abs']], ['dbcurl', ['bicep', 'forearm']], ['cpush', ['tricep']], ['dboh', ['tricep']], ['smcalf', ['calf']], ['bwcalf', ['calf']], ['backext', ['erector', 'glute']], ['tspine', ['erector', 'trap']], ['hipflex', ['quad', 'glute']], ['wallang', ['trap', 'delt']], ['breath', ['abs']], ['incwalk', ['glute', 'calf']], ['lext', ['quad']], ['lcurl', ['ham']], ['hadd', ['adduct']], ['habd', ['glute']], ['cfly', ['pec']], ['cflyl', ['pec']], ['cflyh', ['pec']], ['sapd', ['lat']], ['cstrow', ['lat', 'trap']], ['cfrontr', ['delt']], ['clat', ['delt']], ['cshrug', ['trap']], ['ccurl', ['bicep', 'forearm']], ['cohtri', ['tricep']], ['pallof', ['abs']], ['wchop', ['abs']]];
 
 /* 오늘의 운동: 초점(전신·상체·하체) × 구성 2가지(자동으로 번갈아) + 피곤한 날 */
 export const FOCUS = {
@@ -1178,10 +1673,10 @@ export const FOCUS = {
 export const ROUTINES = {
   fullA: { f: 'full', name: '전신', focus: '앉았다 일어서기 + 당기기·밀기', items: PLAN.A, extra: ['smcalf'] },
   fullB: { f: 'full', name: '전신', focus: '엉덩이 접기 + 당기기·밀기', items: [['rdl'], ['row'], ['dbbench'], ['hipthrust'], ['birddog']], extra: ['dbsp'] },
-  upperA: { f: 'upper', name: '상체', focus: '머신 위주 · 당기기 2 + 밀기 1', items: [['latpd'], ['chest'], ['row'], ['facepull'], ['deadbug']], extra: ['dbcurl', 'dboh'] },
-  upperB: { f: 'upper', name: '상체', focus: '프리웨이트 섞어서 · 당기기 2 + 밀기 2', items: [['aspull'], ['dbbench'], ['dbrow1'], ['dbsp'], ['rdfly']], extra: ['dbcurl', 'dboh'] },
-  lowerA: { f: 'lower', name: '하체', focus: '앉았다 일어서기 + 엉덩이 접기', items: [['squat'], ['rdl'], ['legpress'], ['deadbug']], extra: ['smcalf'] },
-  lowerB: { f: 'lower', name: '하체', focus: '스미스·한 다리·엉덩이 위주', items: [['smsquat'], ['rlunge'], ['hipthrust'], ['backext'], ['sideplank']], extra: ['smcalf'] },
+  upperA: { f: 'upper', name: '상체', focus: '머신 위주 · 당기기 2 + 밀기 1', items: [['latpd'], ['chest'], ['row'], ['facepull'], ['deadbug']], extra: ['cfly', 'ccurl', 'cpush'] },
+  upperB: { f: 'upper', name: '상체', focus: '프리웨이트 섞어서 · 당기기 2 + 밀기 2', items: [['aspull'], ['dbbench'], ['dbrow1'], ['dbsp'], ['rdfly']], extra: ['clat', 'dbcurl', 'cohtri'] },
+  lowerA: { f: 'lower', name: '하체', focus: '앉았다 일어서기 + 엉덩이 접기', items: [['squat'], ['rdl'], ['legpress'], ['deadbug']], extra: ['lext', 'lcurl', 'smcalf'] },
+  lowerB: { f: 'lower', name: '하체', focus: '스미스·한 다리·엉덩이 위주', items: [['smsquat'], ['rlunge'], ['hipthrust'], ['backext'], ['sideplank']], extra: ['habd', 'hadd', 'smcalf'] },
   easy: { f: 'easy', name: '가볍게 풀기', focus: '걷기 + 척추·고관절 풀기', items: PLAN.C }
 };
 export const CONDS = {
@@ -1222,6 +1717,22 @@ export const SWAPS = {
   '랫 풀다운(V바)': { to: 'latpd', grip: 'vbar' },
   '스미스 벤치 프레스': { to: 'smbench' },
   '레그 프레스': { to: 'legpress' },
+  '케이블 플라이(가슴 가운데)': { to: 'cfly' },
+  '로우 투 하이 케이블 플라이(윗가슴)': { to: 'cflyl' },
+  '하이 투 로우 케이블 플라이(아랫가슴)': { to: 'cflyh' },
+  '스트레이트 암 풀다운': { to: 'sapd' },
+  '스탠딩 케이블 로우': { to: 'cstrow' },
+  '케이블 프론트 레이즈': { to: 'cfrontr' },
+  '케이블 레터럴 레이즈': { to: 'clat' },
+  '케이블 슈러그': { to: 'cshrug' },
+  '케이블 컬': { to: 'ccurl' },
+  '로프 오버헤드 익스텐션': { to: 'cohtri' },
+  '팔로프 프레스': { to: 'pallof' },
+  '케이블 우드찹(위→아래)': { to: 'wchop' },
+  '레그 익스텐션': { to: 'lext' },
+  '시티드 레그 컬': { to: 'lcurl' },
+  '힙 어덕션(모으기)': { to: 'hadd' },
+  '힙 어브덕션(벌리기)': { to: 'habd' },
   '박스 스쿼트(맨몸)': { to: 'boxsq' },
   '덤벨 굿모닝(가볍게)': { to: 'goodam' },
   '힙 쓰러스트': { to: 'hipthrust' },
@@ -1238,6 +1749,4 @@ export const SWAPS = {
   '팔만 번갈아(다리는 90° 고정)': { to: 'dbarm' },
   '발끝 바닥 찍기(무릎 굽힌 채)': { to: 'dbtoe' },
   '버드독': { to: 'birddog' },
-  '고양이 자세만 천천히': { to: 'catonly' },
-  '의자에 앉아서 하는 캣카우': { to: 'chaircc' },
 };

@@ -1,5 +1,5 @@
 import { createEngine } from './engine.js';
-import { EX, MUS, MUS_EN, ROLE, WEEKS, PLAN, POOL, ROUTINES, CONDS, SWAPS, FOCUS } from './exercises.js';
+import { EX, MUS, MUS_EN, ROLE, WEEKS, PLAN, POOL, ROUTINES, CONDS, SWAPS, FOCUS, GROUPS } from './exercises.js';
 import * as P from './progression.js';
 import * as A from './account.js';
 import * as N from './native.js';
@@ -13,7 +13,7 @@ if (!S.gripV2) { if (S.grip) delete S.grip.chest; S.gripV2 = 1; save(); }   // �
 const today = () => window.__today || P.ymd(Date.now());
 
 let eng = null, bootP = null, cur = 'squat', screen = 'today';
-const boot = () => bootP || (bootP = createEngine().then(e => { eng = e; eng.onFrame = onFrame; eng.onPick = k => { sel = k; renderSel(); }; return e; }));
+const boot = () => bootP || (bootP = createEngine().then(e => { eng = e; eng.onFrame = onFrame; eng.onPick = k => { sel = k; selG = null; renderGrp(); renderSel(); }; return e; }));
 
 /* ---------- 공통 ---------- */
 const week = () => P.weekOf(S, today());
@@ -83,7 +83,7 @@ function show(s, noWarp) {
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.s === (s === 'read' ? 'lib' : s)));
   if (s === 'lib') renderShelf();
   if (s === 'today') renderToday();
-  if (s === 'map') boot().then(e => { $('#mapView .loading')?.remove(); e.mount($('#mapView'), 'map'); setRot($('#mapView'), false); e.setView($('#mapView .chip.on').dataset.mv); });
+  if (s === 'map') boot().then(e => { $('#mapView .loading')?.remove(); e.mount($('#mapView'), 'map'); setRot($('#mapView'), false); e.setView($('#mapView .chip.on').dataset.mv); const G = GROUPS.find(x => x.k === selG); if (G && !sel) e.setSel(G.mus); }); if (s === 'map') renderGrp();
   if (s === 'detail' && !EX[cur].guide) boot().then(e => { $('#exView .loading')?.remove(); e.mount($('#exView'), 'ex'); setRot($('#exView'), false); if (e.S.ex !== cur || e.S.mode !== 'ex' || !e.__seen) { e.setEx(cur); e.setView(EX[cur].view || 'side'); e.__seen = true; } if ((S.grip || {})[cur]) e.setGrip(S.grip[cur]); e.setMistake(false); $('#mBtn').classList.remove('on'); $('#mcue').classList.remove('on'); syncChips(); });
   if (s === 'log') renderLog();
   renderSetbar();
@@ -353,7 +353,7 @@ function rxBox() {
 }
 /* ---------- 쉬는 시간 타이머: 세트를 체크하면 아래에 살짝 떠요 ---------- */
 // 쉬는 시간(ACSM 권고 기반): 큰 하체·전신 다관절 2분, 상체 다관절 90초, 작은 근육 고립 60초, 코어·스트레칭 30초. 4세트째 전엔 +30초
-const REST_BIG = ['squat', 'smsquat', 'boxsq', 'rdl', 'smrdl', 'legpress', 'hipthrust', 'rlunge', 'smsplit', 'goodam'], REST_SMALL = ['dbcurl', 'dboh', 'smcalf', 'bwcalf', 'facepull', 'bandfp', 'rdfly', 'bandpa', 'backext'];
+const REST_BIG = ['squat', 'smsquat', 'boxsq', 'rdl', 'smrdl', 'legpress', 'hipthrust', 'rlunge', 'smsplit', 'goodam'], REST_SMALL = ['dbcurl', 'dboh', 'smcalf', 'bwcalf', 'facepull', 'bandfp', 'rdfly', 'bandpa', 'backext', 'lext', 'lcurl', 'hadd', 'habd', 'cfly', 'cflyl', 'cflyh', 'cfrontr', 'clat', 'cshrug', 'ccurl', 'cohtri', 'sapd', 'pallof', 'wchop'];
 const restOf = (id, i) => { const e = EX[id]; if (e.rest) return e.rest; if (e.track !== 'weight') return 30;
   const base = REST_BIG.includes(id) ? 120 : REST_SMALL.includes(id) ? 60 : 90; return base + (cond() === 'fresh' && plus() && i >= 2 ? 30 : 0); };
 let rEnd = 0, rTot = 0, rT = null;
@@ -427,9 +427,25 @@ function closeSheet() { $('#sheet').classList.remove('on'); }
 $('#sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet(); };
 
 /* ---------- 부위 ---------- */
-let sel = null;
+let sel = null, selG = null;
+const GEN = { chest: 'CHEST', back: 'BACK', shoulder: 'SHOULDER', arm: 'ARMS', lower: 'LOWER', core: 'CORE' };
+function renderGrp() {
+  const g = $('#grpChips'); if (!g) return;
+  g.innerHTML = GROUPS.map(G => `<button class="${selG === G.k ? 'on' : ''}" data-g="${G.k}" aria-pressed="${selG === G.k}">${G.name}<small>${GEN[G.k]}</small></button>`).join('');
+  g.querySelectorAll('button').forEach(b => b.onclick = () => {
+    selG = selG === b.dataset.g ? null : b.dataset.g; sel = null; const G = GROUPS.find(x => x.k === selG);
+    eng && eng.setSel(G ? G.mus : null); renderGrp(); renderSel();
+    if (G) $('#selbox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
 function renderSel() {
-  const b = $('#selbox'); if (!sel) { b.innerHTML = ''; return; }
+  const b = $('#selbox');
+  if (selG && !sel) {
+    const G = GROUPS.find(x => x.k === selG), mus = Object.fromEntries(POOL);
+    b.innerHTML = `<div class="ttl"><b>${G.name}</b><small>${G.ids.length}가지 운동</small></div>` + G.ids.filter(k => EX[k]).map((k, i) => exRow([k, '', mus[k] || []], i)).join('');
+    bindEx(b); return;
+  }
+  if (!sel) { b.innerHTML = ''; return; }
   const list = POOL.filter(([, ms]) => ms.includes(sel));
   b.innerHTML = `<div class="ttl"><b>${MUS[sel] || sel}</b><small>${MUS_EN[sel] || ''}</small></div>` + (list.length ? list.map(([k, ms], i) => exRow([k, '', ms], i)).join('') : '<p class="lead">이 부위 운동은 곧 추가될 예정이에요.</p>');
   bindEx(b);

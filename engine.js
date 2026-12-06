@@ -660,6 +660,7 @@ export async function createEngine() {
       const per = ex.supine || ex.free, qd = ex.quad && q.hipS;   // 버드독: 네발 자세에서 한쪽 다리만 따로(기본 자세에 더하는 값)
       const hl = qd ? hipLocal + q.hipS[s] : per ? q.hipS[s] + (ex.supine ? (q.P || 0) : 0) : hipLocal, kn = qd ? q.kneeS[s] : per ? q.kneeS[s] : q.knee, an = qd ? q.ank : per ? (q.ankS ? q.ankS[s] : 10) : q.ank;
       qx(B['upperleg01.' + s], -hl); qx(B['lowerleg01.' + s], kn); qx(B['foot.' + s], -an);
+      if (q.abS && q.abS[s]) B['upperleg01.' + s].quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(VY, (s === 'L' ? 1 : -1) * q.abS[s] * D2R));   // 고관절 벌리기(+)·모으기: 골반 세로축 기준(앉은 자세에서 허벅지가 옆으로)
     }
     // 날개뼈(쇄골) 내밀기/모으기: 몸통 긴 축 기준 회전
     const scap = lag ? lag('spine01', 'scap') : (q.scap || 0);
@@ -846,6 +847,19 @@ export async function createEngine() {
     return { t, i, x, k, side: /2$/.test(k) ? 'R' : 'L' };
   }
 
+  /* 기구 부품 풀: ex.parts(q, X)가 [{k:'box'|'cyl', s:[w,h,d], p:위치, q?:회전, rx/ry/rz?:도, m:'pad'|'frame'|'steel'}] 를 돌려주면 그대로 그림 */
+  const PARTS = new THREE.Group(); scene.add(PARTS); const PMAT = { frame: new THREE.MeshStandardMaterial({ color: 0x3a3f48, roughness: .5, metalness: .4 }), pad: new THREE.MeshStandardMaterial({ color: 0x22252b, roughness: .8 }), steel: new THREE.MeshStandardMaterial({ color: 0x9aa0aa, roughness: .3, metalness: .7 }) };
+  const PGEO = { box: new THREE.BoxGeometry(1, 1, 1), cyl: new THREE.CylinderGeometry(1, 1, 1, 24) };
+  function updParts(list) {
+    PARTS.visible = list.length > 0;
+    list.forEach((d, i) => {
+      let m = PARTS.children[i]; if (!m) { m = new THREE.Mesh(PGEO.box, PMAT.frame); m.castShadow = m.receiveShadow = true; PARTS.add(m); }
+      m.visible = true; m.geometry = PGEO[d.k || 'box']; m.material = PMAT[d.m || 'frame'];
+      m.scale.set(d.s[0], d.s[1], d.s[2]); m.position.copy(d.p);
+      if (d.q) m.quaternion.copy(d.q); else m.rotation.set((d.rx || 0) * D2R, (d.ry || 0) * D2R, (d.rz || 0) * D2R);
+    });
+    for (let i = list.length; i < PARTS.children.length; i++) PARTS.children[i].visible = false;
+  }
   let last = performance.now(), paintKey = '', frameN = 0;
   const api = {
     S, mount, setView, resize, setRotate, onPick: null, onFrame: null,
@@ -861,8 +875,8 @@ export async function createEngine() {
     if (S.mode === 'map') {
       const q = { knee: 0, ank: 0, L: 0, T: 0, C: 0, P: 0, hip: 0 }; applyPose(q, ex);
       if (H.mesh.morphTargetInfluences) H.mesh.morphTargetInfluences[0] = window.__grip || 0;
-      const pk = 'map' + S.sel; if (pk !== paintKey) { paintKey = pk; paint(S.sel ? { [S.sel]: 'R' } : {}, 1); }
-      dbL.visible = dbR.visible = dbG.visible = false; BENCH.visible = BOX.visible = BAND.visible = LP.visible = PUB.visible = false; if (CAB) CAB.g.visible = false; BL.forEach(m => m.visible = false); if (MACH) MACH.g.visible = false; if (MACHP) MACHP.g.visible = false; if (MACHR) MACHR.g.visible = false; if (MACHW) MACHW.g.visible = false; if (MACHM) MACHM.g.visible = false; if (MACHS) MACHS.g.visible = false; JM.forEach(g => g.visible = false); sLine.visible = false;
+      const pk = 'map' + S.sel; if (pk !== paintKey) { paintKey = pk; paint(S.sel ? (Array.isArray(S.sel) ? Object.fromEntries(S.sel.map(m => [m, 'R'])) : { [S.sel]: 'R' }) : {}, 1); }
+      dbL.visible = dbR.visible = dbG.visible = false; BENCH.visible = BOX.visible = BAND.visible = LP.visible = PUB.visible = false; if (CAB) CAB.g.visible = false; BL.forEach(m => m.visible = false); if (MACH) MACH.g.visible = false; if (MACHP) MACHP.g.visible = false; if (MACHR) MACHR.g.visible = false; if (MACHW) MACHW.g.visible = false; if (MACHM) MACHM.g.visible = false; if (MACHS) MACHS.g.visible = false; PARTS.visible = false; JM.forEach(g => g.visible = false); sLine.visible = false;
       ctl.update(); renderer.render(scene, cam); return;
     }
     const tl = timeline(ex, S.clock);
@@ -947,6 +961,7 @@ export async function createEngine() {
     BL.forEach((m, i) => { m.visible = i < bl.length; if (m.visible) line(m, bl[i][0], bl[i][1], .07); });
     PUB.visible = !!ex.pubar; if (ex.pubar) { const P = barPins(); PUB.position.set(0, P.L.y, P.L.z); PUB.children.slice(1).forEach(p => { p.scale.y = (P.L.y - GROUND) / 30; p.position.y = -(P.L.y - GROUND) / 2; }); }
     LP.visible = !!ex.sled; if (ex.sled) updSled(ex.sled(q, HX));
+    updParts(ex.parts ? ex.parts(q, HX) : []);   // 운동별 기구 부품(레그 컬·익스텐션·어덕션 등): 매 프레임 몸 위치에 맞춰
     if (ex.box && ex.box.follow) { const b = ex.box.at(HX); BOX.scale.set(b.w, b.h ?? (b.top - GROUND), b.d); BOX.position.set(b.x, b.cy ?? (b.top - (b.h ?? (b.top - GROUND)) / 2), b.z); BOX.rotation.set((b.rx || 0) * D2R, 0, 0); BOX.userData.ex = S.ex; }   // 몸 따라 움직이는 패드
     else if (ex.box && BOX.userData.ex !== S.ex) { BOX.rotation.set(0, 0, 0);   // 박스 높이 = 가장 낮은 자세에서 엉덩이 바로 아래
       const qb = solve(Object.assign(ex.pose(1, false), { t: 1 }), ex); legIK(qb, ex);

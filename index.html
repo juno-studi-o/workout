@@ -200,7 +200,7 @@ header.top .brand{font-family:Urbanist,"IBM Plex Sans KR";font-weight:500;letter
 .chip{background:rgba(255,255,255,.72);border:1px solid var(--gb);border-radius:99px;color:var(--ink);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .tools .chip{background:var(--glass)}
-.viewer{background:radial-gradient(260px 260px at 78% 18%,rgba(255,160,90,.45),rgba(255,160,90,0) 70%),linear-gradient(#f8f1e9,#eadccd);border:1px solid var(--gb);border-radius:30px;box-shadow:var(--sh)}
+.viewer{background:radial-gradient(260px 260px at 78% 18%,rgba(140,162,244,.38),rgba(140,162,244,0) 70%),linear-gradient(#f8f1e9,#eadccd);border:1px solid var(--gb);border-radius:30px;box-shadow:var(--sh)}
 .phase{background:rgba(255,255,255,.7);border:1px solid var(--gb);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:18px}
 .tempo i{background:rgba(29,26,24,.12)}.tempo i.on{background:var(--or)}
 .rotbtn{background:rgba(255,255,255,.75);border:1px solid var(--gb);color:var(--ink)}.rotbtn.on{background:var(--ink);color:#fff}
@@ -427,6 +427,11 @@ body.has-setbar #s-detail{padding-bottom:96px}
 .grow .pseg{display:grid;grid-template-columns:repeat(4,1fr);margin:0 0 14px}
 .grow .gsum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 12px}.grow .gsum div{display:flex;flex-direction:column;gap:2px}.grow .gsum b{font:700 20px Urbanist,"IBM Plex Sans KR";color:var(--ink)}.grow .gsum span{font-size:11.5px;color:var(--sub)}
 .grow .empty{font-size:13px;color:var(--sub);padding:14px 0 8px;line-height:1.6}
+/* 부위 버튼(가슴·등·어깨·팔·하체·코어) */
+.grp{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.grp button{height:52px;border-radius:16px;border:1px solid var(--gb,rgba(255,255,255,.7));background:rgba(255,255,255,.62);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font:600 15px inherit;font-family:inherit;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;box-shadow:0 4px 14px rgba(120,70,30,.08)}
+.grp button small{font:500 10.5px Urbanist,sans-serif;letter-spacing:.06em;color:var(--sub)}
+.grp button.on{background:var(--ink);color:#fff;border-color:var(--ink)}.grp button.on small{color:rgba(255,255,255,.7)}
 </style></head>
 <body><div class="phone">
 
@@ -457,9 +462,10 @@ body.has-setbar #s-detail{padding-bottom:96px}
 
 <section class="scr" id="s-map">
   <h2>어디를 운동할까요?</h2>
-  <p class="lead">몸을 눌러 부위를 고르면 맞는 운동이 나와요. 오른쪽 위 자물쇠를 풀면 돌려 볼 수 있어요.</p>
+  <p class="lead">몸을 눌러 근육을 고르거나, 아래에서 부위를 골라 보세요. 오른쪽 위 자물쇠를 풀면 돌려 볼 수 있어요.</p>
   <div class="viewer" id="mapView" style="aspect-ratio:1/1.05"><div class="loading">몸을 불러오는 중…</div><button class="rotbtn" aria-pressed="false">🔒 고정</button>
     <div class="vbtns"><button class="chip on" data-mv="front">앞</button><button class="chip" data-mv="back">뒤</button><button class="chip" data-mv="side">옆</button></div></div>
+  <div class="grp" id="grpChips" role="group" aria-label="부위 고르기"></div>
   <div class="selbox" id="selbox"></div>
 </section>
 
