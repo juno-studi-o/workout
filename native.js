@@ -39,6 +39,7 @@ export function statusBar(dark) { const s = P('StatusBar'); if (s) s.setStyle({ 
 
 /* 로그인: 앱 안 브라우저로 구글·카카오 화면을 열고, 끝나면 앱으로 돌아와요 */
 export async function openAuth(url) { const b = P('Browser'); if (b) await b.open({ url, presentationStyle: 'popover' }); else location.href = url; }
+export async function openUrl(url) { const b = P('Browser'); if (b) await b.open({ url, presentationStyle: 'popover' }); else window.open(url, '_blank'); }
 export function onAuthReturn(cb) {
   const a = P('App'); if (!a) return;
   a.addListener('appUrlOpen', ({ url }) => {

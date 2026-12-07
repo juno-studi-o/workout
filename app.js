@@ -108,6 +108,10 @@ const bindLogin = root => root.querySelectorAll('.sso').forEach(b => b.onclick =
   try { localStorage.setItem(INTRO, '1'); } catch (e) { }
   b.disabled = true; try { await A.signIn(b.dataset.p); } catch (e) { b.disabled = false; toast('로그인을 시작하지 못했어요. 잠시 뒤 다시 눌러 주세요.'); }
 });
+document.addEventListener('click', e => {   // 앱에서는 개인정보처리방침을 앱 안 창으로 열기
+  const a = e.target.closest && e.target.closest('a.pp'); if (!a || !N.isNative) return;
+  e.preventDefault(); N.openUrl('https://juno-studi-o.github.io/workout/privacy.html');
+});
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); }
 if (A.enabled()) {
   $('#coverLogin').innerHTML = loginBtns(); bindLogin($('#coverLogin'));
@@ -295,7 +299,7 @@ function onFrame({ ex, ph, i, roles, q }) {
 function checkSet(i) {
   const e = EX[cur], id = cur, h = P.startToday(S, id, e, today(), recOpt()), ss = setsOf(id);
   h.checks[i] = !h.checks[i]; P.markDay(S, today()); if (cond()) S.rt[today()] = routineToday();
-  if (h.checks[i]) { S.sess = S.sess || {}; const t = today(), n = Date.now(), o = S.sess[t]; S.sess[t] = o ? { a: Math.min(o.a, n), b: Math.max(o.b, n) } : { a: n, b: n }; }
+  if (h.checks[i]) { S.sess = S.sess || {}; S.tick = S.tick || {}; const t = today(), n = Date.now(), o = S.sess[t]; S.sess[t] = o ? { a: Math.min(o.a, n), b: Math.max(o.b, n) } : { a: n, b: n }; (S.tick[t] = S.tick[t] || []).push(n); }
   h.done = h.checks.filter(Boolean).length >= ss; save(); renderLogbox();
   if (!h.checks[i]) return;
   N.tap(); N.keepAwake();
@@ -461,7 +465,11 @@ function daySummary(d) {
     sets += n; names.push(EX[id].name); if (EX[id].track === 'weight' && h.w) vol += h.w * (h.reps || 10) * n;
     const r = EX[id].roles ? EX[id].roles(EX[id].conc || 'up') : {}; for (const k in r) if (r[k] === 'T' || r[k] === 'R') mus[k] = (mus[k] || 0) + n * (r[k] === 'T' ? 1 : .6);
   }
-  const ses = (S.sess || {})[d]; let min = ses ? Math.round((ses.b - ses.a) / 60000) + 2 : Math.round(sets * 2.5);
+  const ses = (S.sess || {})[d], tk = ((S.tick || {})[d] || []).slice().sort((x, y) => x - y);
+  // 운동 시간: 세트 체크 사이 간격을 더하되, 15분 넘게 비면 쉬다 온 걸로 보고 빼요(묶음마다 준비 2분)
+  let min;
+  if (tk.length) { let ms = 0, blocks = 1; for (let k = 1; k < tk.length; k++) { const g = tk[k] - tk[k - 1]; if (g <= 15 * 60000) ms += g; else blocks++; } min = Math.round(ms / 60000) + 2 * blocks; }
+  else min = ses ? Math.round((ses.b - ses.a) / 60000) + 2 : Math.round(sets * 2.5);
   if (!sets) min = 0; min = Math.min(min, 150);
   const rt = S.rt[d] || (d === today() && cond() ? routineToday() : null);
   const plan = rt && ROUTINES[rt] ? ROUTINES[rt].items.map(r => r[0]).filter(k => EX[k]).reduce((a, k) => a + (d === today() ? setsOf(k) : (EX[k].track === 'weight' ? 3 : (EX[k].sets || 1))), 0) : 0;
